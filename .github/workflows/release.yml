@@ -1,0 +1,44 @@
+name: Verify Windows portable build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - name: Install and check
+        run: |
+          python -m pip install -e ".[dev]"
+          ruff check core server tests scripts
+          python -m pytest -q
+      - name: Verify candidate without publishing
+        shell: pwsh
+        run: |
+          $version = python -c "from core import __version__; print(__version__)"
+          $license = Join-Path (Split-Path (Get-Command node.exe).Source) "LICENSE"
+          if (!(Test-Path -LiteralPath $license)) {
+            $license = Join-Path $env:RUNNER_TEMP "NODE_LICENSE.txt"
+            $nodeVersion = node --version
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/nodejs/node/$nodeVersion/LICENSE" -OutFile $license
+          }
+          .\scripts\build_portable.ps1 -Version "$version-local" -PythonExe python -NodeLicense $license
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-windows-x64
+          if-no-files-found: error
+          path: |
+            dist/arknights-console-*.zip
+            dist/arknights-console-*.zip.sha256

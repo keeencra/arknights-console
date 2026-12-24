@@ -1,0 +1,103 @@
+{
+  "generated_at": "2026-12-16T08:30:00+08:00",
+  "mode": "demo",
+  "accounts": [
+    {
+      "id": "demo-doctor",
+      "name": "Doctor_Demo（示例官服）",
+      "server": "official",
+      "pulls": { "available": 71, "known_tickets": 0, "orundum": 42800, "originite_prime": 68, "tickets": 0, "pulls_without_op": 71, "pulls_with_op": 91 },
+      "certs": { "green": 2400, "yellow": 215 },
+      "box": {
+        "source": "demo",
+        "updated_at": null,
+        "present": true,
+        "synced_at": "2026-12-16 08:10:00",
+        "total": 218,
+        "rarities": [
+          { "rarity": 6, "count": 56 },
+          { "rarity": 5, "count": 92 },
+          { "rarity": 4, "count": 52 },
+          { "rarity": 3, "count": 18 }
+        ],
+        "six_stars": [
+          { "name": "维什戴尔", "elite": 2, "level": 90, "potential": 2 },
+          { "name": "玛恩纳", "elite": 2, "level": 90, "potential": 1 },
+          { "name": "伊内丝", "elite": 2, "level": 60, "potential": 1 },
+          { "name": "纯烬艾雅法拉", "elite": 2, "level": 60, "potential": 1 }
+        ],
+        "from_summary": false
+      },
+      "depot": {
+        "source": "demo",
+        "updated_at": null,
+        "present": true,
+        "synced_at": "2026-12-16 08:10:00",
+        "kinds": 84,
+        "currency": [
+          { "id": "4002", "name": "至纯源石", "count": 68 },
+          { "id": "4003", "name": "合成玉", "count": 42800 },
+          { "id": "4001", "name": "龙门币", "count": 1280000 },
+          { "id": "4004", "name": "高级凭证", "count": 215 }
+        ],
+        "materials": [
+          { "id": "30135", "name": "D32钢", "count": 12 },
+          { "id": "30125", "name": "双极纳米片", "count": 18 },
+          { "id": "30012", "name": "固源岩", "count": 164 }
+        ],
+        "supplies": [
+          { "id": "2004", "name": "高级作战记录", "count": 240 },
+          { "id": "3303", "name": "技巧概要·卷3", "count": 95 }
+        ]
+      },
+      "monthly_card": {
+        "enabled": true,
+        "remaining_days": 24,
+        "last_day": "2027-01-08",
+        "confirmed_today": true,
+        "auto_verified": true,
+        "evidence": "MAA 08:06 领取时核实",
+        "alert": false,
+        "text": "今日已领取（MAA 08:06 领取时核实） · 到期日 2027-01-08 · 之后还能领 4600 合成玉、23 瓶理智药"
+      },
+      "maa": {
+        "source": "demo",
+        "ok": true,
+        "default_stage": "1-7",
+        "current_profile": "Default",
+        "updated_at": "2026-12-16T08:12:00+08:00",
+        "result": {
+          "kind": "success",
+          "time": "2026-12-16 08:12:00",
+          "duration": "6 分钟",
+          "last_task": null,
+          "error_tasks": [],
+          "line": "任务已全部完成"
+        },
+        "summary": {
+          "items": [
+            { "tone": "ok", "text": "✔ 登录游戏" },
+            { "tone": "ok", "text": "✔ 公开招募" },
+            { "tone": "ok", "text": "✔ 基建换班" },
+            { "tone": "ok", "text": "✔ 刷材料（库存保持）" },
+            { "tone": "ok", "text": "✔ 领取每日/每周奖励" }
+          ],
+          "notes": ["理智预计 12-16 20:10 回满"]
+        },
+        "tail": [],
+        "error": null
+      },
+      "plans": [
+        { "name": "伊内丝", "role": "先锋", "elite": 2, "skill_level": 7, "mastery": [0, 3, 0] },
+        { "name": "逻各斯", "role": "术师", "elite": 2, "skill_level": 7, "mastery": [3, 0, 3] }
+      ],
+      "autopilot_enabled": false,
+      "errors": []
+    }
+  ],
+  "autopilot": {
+    "enabled": false,
+    "read_only_mode": true,
+    "emergency_stop": false
+  }
+}

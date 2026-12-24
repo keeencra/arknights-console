@@ -1,0 +1,22 @@
+.riic-review { margin: 18px 0; border-top: 1px solid var(--border); padding-top: 16px; overflow-wrap: anywhere; }
+.riic-review h3 { margin: 0 0 6px; }
+.riic-summary, .riic-numbers { display: flex; gap: 8px 22px; flex-wrap: wrap; align-items: baseline; }
+.riic-summary { font-variant-numeric: tabular-nums; margin-block: 12px; }
+.riic-numbers { margin: 12px 0; }
+.riic-numbers strong { display: block; font-size: 21px; font-variant-numeric: tabular-nums; }
+.riic-warnings { max-height: 180px; overflow: auto; color: var(--warn); margin-bottom: 16px; }
+.riic-review summary { cursor: pointer; }
+.riic-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.riic-grid .panel, .riic-grid .stack, .riic-row .input { min-width: 0; }
+.riic-row, .riic-skill { padding: 9px 0; border-top: 1px solid var(--border); }
+.riic-row { display: grid; gap: 8px; align-items: center; grid-template-columns: 90px minmax(0, 1fr) auto; }
+.riic-row .input { width: 100%; }
+.riic-search { display: flex; gap: 6px; flex-wrap: wrap; }
+.riic-search .input { flex: 1 1 96px; min-width: 0; }
+.riic-grid .toolbar button { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 940px) { .riic-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {
+  .riic-row { grid-template-columns: 68px minmax(0, 1fr) auto; }
+  #riic-plan fieldset, #riic-plan .input { min-width: 0; max-width: 100%; }
+  .riic-search input { flex-basis: 100%; }
+}

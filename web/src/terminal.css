@@ -1,0 +1,85 @@
+.shell.terminal{max-width:1570px;padding:0 clamp(15px,3.1vw,54px) 60px;--mint:#65ddbb;--wash:color-mix(in srgb,var(--accent) 11%,transparent)}
+.terminal .topbar{padding:19px 0;gap:14px}
+.t-brand,.t-title,.t-top,.t-heading,.t-metrics,.t-stock{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.t-brand svg{width:43px;color:var(--accent)}
+.t-brand h1{font-size:19px;letter-spacing:.08em}
+.t-brand p{font:10px/1.3 Consolas,monospace;letter-spacing:.11em}
+.t-layout{display:grid;grid-template-columns:186px minmax(0,1fr);gap:clamp(16px,2.5vw,40px)}
+.t-work{min-width:0}
+.t-title,.t-top,.t-heading{justify-content:space-between}
+.t-title{margin:26px 0 14px}
+.t-title h2{font-size:22px;letter-spacing:.06em}
+.terminal .account-switch{margin:0;padding:0 0 13px;border-bottom:1px solid var(--border);font-size:13px}
+.t-nav{position:sticky;top:0;align-self:start;max-height:100vh;padding:4px 14px 20px 0;scrollbar-width:thin;overflow:auto;border-right:1px solid var(--border);scrollbar-color:var(--border) transparent}
+.t-nav h3{font-size:11px;letter-spacing:.17em;font-weight:500;margin:20px 0 8px 12px}
+.t-nav a{border:1px solid transparent;color:var(--muted);display:flex;gap:11px;align-items:center;padding:8px 11px;border-radius:7px;font-size:13px;line-height:1.45;margin:2px 0;white-space:nowrap;text-decoration:none}
+.t-nav svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;fill:none;flex-shrink:0}
+.t-nav a[aria-current]{font-weight:600;background:var(--wash);border-color:var(--border);box-shadow:inset 3px 0 var(--accent);color:var(--accent)}
+.t-nav a:hover,.t-steps a:hover{color:var(--text);background:var(--wash)}
+.terminal .btn{text-decoration:none;white-space:normal}
+.terminal .card{min-width:0;overflow-wrap:anywhere}
+.terminal .t-command,.terminal .t-banner{padding:clamp(16px,2vw,30px);position:relative;isolation:isolate;background:linear-gradient(105deg,var(--surface) 30%,color-mix(in srgb,var(--accent) 9%,var(--surface)));overflow:hidden}
+.t-command:before,.t-banner:before{position:absolute;content:"";inset:-90px -30px auto auto;width:440px;height:300px;z-index:-1;transform:rotate(-27deg);opacity:.4;pointer-events:none;background:repeating-linear-gradient(45deg,transparent 0 32px,var(--wash) 32px 33px),repeating-linear-gradient(-45deg,transparent 0 32px,var(--wash) 32px 33px);mask-image:linear-gradient(90deg,transparent,#000)}
+.t-heading{font:11px/1.5 Consolas,'Microsoft YaHei',monospace;letter-spacing:.13em;color:var(--accent)}
+.t-heading span+span{color:var(--muted);letter-spacing:.02em}
+.t-top{margin:21px 0}
+.t-top h2,.t-banner h2{font-weight:600;font-size:25px}
+.t-banner h2{margin-top:13px}
+.t-top p,.t-banner p{color:var(--muted);font-size:13px;margin:7px 0}
+.t-top small,.t-metrics small{font-weight:400;color:var(--muted);font-size:12px;margin-left:10px}
+.t-metrics,.t-stock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.t-stock{grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));margin:12px 0}
+.t-metrics button,.t-lessons button,.t-stock>div{min-width:0;max-width:100%;overflow-wrap:anywhere;padding:16px;border:1px solid var(--border);color:var(--muted);text-align:left;background:var(--panel);border-radius:9px;line-height:1.5;font-family:inherit;font-size:12px}
+.t-metrics button,.t-lessons button{display:flex;flex-direction:column;align-items:start;cursor:pointer;line-height:1.7;height:100%;transition:background .18s,border-color .18s}
+.t-metrics button:hover,.t-lessons button:hover,.t-lessons button[aria-pressed=true]{border-color:var(--accent);background:var(--wash)}
+.t-metrics strong,.t-stock b{display:block;color:var(--text);font:600 25px/1.2 Consolas,monospace;margin:8px 0 auto;padding-bottom:10px}
+.t-stock b{padding:0;font-size:19px}
+.t-spectrum{display:flex;gap:2px;width:100%;height:4px;margin:0 0 5px}
+.t-spectrum i{background:var(--accent)}
+.t-spectrum i:first-child{background:var(--mint);opacity:1!important}
+.t-lessons{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+.t-lessons small{font:12px Consolas,'Microsoft YaHei',monospace;color:var(--mint);letter-spacing:.1em}
+.t-lessons b{font-size:15px;margin:8px 0 4px;color:var(--text)}
+.t-steps,.t-cloud,.t-diff,.t-steps p,.t-secondary,.t-bars,.t-row{font-size:13px;line-height:1.75}
+.t-steps progress{height:6px;border:none;width:100%;accent-color:var(--mint)}
+.t-step,.t-row,.t-bars button{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:14px;align-items:start;padding:18px 0;border-bottom:1px solid var(--border)}
+.t-step input[type=checkbox]{width:17px;height:17px;accent-color:var(--mint);cursor:pointer}
+.t-step p,.t-cloud p,.t-diff p{color:var(--muted);margin:6px 0 12px}
+.t-step b{font-size:15px}
+.t-step .btn{align-self:center}
+.t-work summary{cursor:pointer}
+.t-steps details,.t-diff,.t-secondary{margin:16px 0 8px;background:var(--panel);padding:13px 16px;border-radius:8px}
+.t-steps summary,.t-diff summary,.t-secondary summary{color:var(--accent)}
+.t-row,.t-bars button{grid-template-columns:1fr 1fr 1.4fr;align-items:center;gap:8px;padding:10px 0;min-width:0;overflow-wrap:anywhere}
+.t-row .input{min-width:0;width:100%}
+.t-file{position:relative;overflow:hidden;display:inline-block}
+.t-file:focus-within{outline:2px solid var(--accent)}
+.t-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.t-bars{max-height:460px;overflow:auto;margin-top:12px}
+.t-bars button{width:100%;grid-template-columns:minmax(70px,1fr) 3fr auto;padding:12px;border:0;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.t-bars button:hover,.t-bars button[aria-pressed=true]{background:var(--wash)}
+.t-bars span,.t-bars i{display:block;height:9px;background:var(--panel);border-radius:4px}
+.t-bars i{background:var(--accent)}
+.t-bars button[aria-pressed=true] i{background:var(--mint)}
+.t-scan{padding:14px;background:var(--panel);text-align:center}
+.t-compact .t-layout{display:block}
+.t-compact .t-nav{max-width:100%;border:0;position:relative;display:flex;padding:10px 0;overflow-x:auto}
+.t-compact .t-nav div{display:flex;border-right:1px solid var(--border)}
+.t-compact .t-nav h3{display:none}
+@media(max-width:1100px){.t-layout{grid-template-columns:160px minmax(0,1fr)}.t-nav{padding-right:6px}.t-metrics,.t-lessons{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:880px){
+  .t-layout{display:block}.t-toggle{display:none}
+  .t-nav{max-width:100%;border:0;position:relative;display:flex;padding:10px 0;overflow-x:auto}
+  .t-nav div{display:flex;border-right:1px solid var(--border)}.t-nav h3{display:none}
+  .t-title{margin-top:12px}.t-step{grid-template-columns:20px minmax(0,1fr)}
+  .t-step>.btn{grid-column:2;justify-self:start}
+}
+@media(max-width:610px){
+  .t-lessons,.t-row{grid-template-columns:1fr}
+  .terminal .btn{font-size:12px;padding:7px 9px}
+  .t-metrics,.t-stock{gap:7px}.t-metrics button,.t-stock>div{padding:10px}
+  .t-top h2,.t-title h2{font-size:19px}.t-title{gap:7px}
+  .t-stock b{font-size:17px}.t-nav svg{display:none}
+  .t-heading{font-size:10px;gap:4px}.t-step{gap:8px}
+  .terminal .input,.terminal .toolbar{max-width:100%;min-width:0}
+}

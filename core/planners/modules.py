@@ -1,0 +1,71 @@
+"""Plan module upgrades without authorizing or executing any game action."""
+
+from collections import Counter
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from core.services.items import item_of
+
+
+class Target(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    module: str = Field(min_length=1, max_length=96)
+    priority: int = Field(ge=1, le=4)
+    level: int = Field(ge=1, le=3)
+
+
+class Plan(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reserve: int = Field(ge=0, le=2_147_483_647)
+    targets: list[Target] = Field(max_length=120)
+
+
+class PlanError(ValueError):
+    """A validation message safe to show to the user."""
+
+
+def estimate(plan: Plan, options: dict[str, dict], stock: dict[str, int]) -> dict[str, Any]:
+    """Allocate the same units only once. Unknown stock stays unknown at every step."""
+    used: Counter[str] = Counter()
+    previous: dict[str, Target] = {}
+    steps = []
+
+    def budget(item: str, required: int, committed: int = 0) -> dict:
+        available = stock.get(item)
+        if available is not None:
+            reserve = plan.reserve if item == "4001" else 0
+            available = max(0, available - reserve - committed)
+        return {
+            "id": item, "name": item_of(item).name, "required": required,
+            "available": available,
+            "gap": None if available is None else max(0, required - available),
+        }
+
+    for target in sorted(plan.targets, key=lambda row: row.priority):
+        mid = target.module
+        module = options.get(mid)
+        if not module:
+            raise PlanError("目录中没有该模组，请检查干员导出。")
+        prior = previous.get(mid)
+        if prior and (prior.priority == target.priority or prior.level >= target.level):
+            raise PlanError("同一模组每档只能安排一次，后续档的目标等级须更高。")
+        level = module["current"]
+        start = max(level or 0, prior.level if prior else 0)
+        previous[mid] = target
+        cost: Counter[str] = Counter()
+        upgrades = module["costs"][start:target.level]
+        for upgrade in upgrades:
+            cost.update(upgrade)
+        steps.append({
+            **target.model_dump(),
+            "start": start,
+            "unlisted": any(not cost for cost in upgrades),
+            "trust": module["trust"][target.level - 1],
+            "materials": [budget(item, count, used[item]) for item, count in cost.items()],
+        })
+        used.update(cost)
+    return {
+        "steps": steps,
+        "totals": [budget(item, count) for item, count in used.items()],
+    }

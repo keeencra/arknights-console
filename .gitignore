@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Frontend
+web/node_modules/
+web/dist/
+/output/playwright/
+*.tsbuildinfo
+server/static/*
+!server/static/.gitkeep
+
+# Local user data & secrets (NEVER commit personal data)
+/.client-test/
+/start-test-*.bat
+/AGENTS.override.md
+/output/
+.env
+.env.*
+*.win.json
+*.sqlite*
+latest_OperBoxData.json
+latest_DepotData.json
+config.json
+config.local.json
+data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.jsonl
+*.bak
+*.bak-*
+*.eventsyncbak
+.maa.lock
+.*.arknights-console.lock
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+server/bridge/

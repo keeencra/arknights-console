@@ -1,0 +1,636 @@
+{
+  "$defs": {
+    "AccountConfig": {
+      "properties": {
+        "id": {
+          "description": "Unique slug identifier for this account (ASCII letters/digits/-/_).",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "description": "Display name shown in the UI.",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "server": {
+          "$ref": "#/$defs/ServerRegion",
+          "default": "official"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "archived": {
+          "default": false,
+          "title": "Archived",
+          "type": "boolean"
+        },
+        "maa_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Path to this account's MAA installation directory (containing config/gui.new.json).",
+          "title": "Maa Dir"
+        },
+        "maa_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional MAA configuration profile name. Defaults to MAA's active profile.",
+          "title": "Maa Profile"
+        },
+        "maa_export_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional directory watched for MAA exported OperBox/Depot JSON files.",
+          "title": "Maa Export Dir"
+        },
+        "emulator": {
+          "$ref": "#/$defs/EmulatorConfig"
+        },
+        "monthly_card": {
+          "$ref": "#/$defs/MonthlyCardConfig"
+        },
+        "autopilot": {
+          "$ref": "#/$defs/AutopilotAccountPolicy"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "AccountConfig",
+      "type": "object"
+    },
+    "AutopilotAccountPolicy": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "expected_uid": {
+          "default": "",
+          "description": "UID displayed on the game home screen. Required for live actions.",
+          "pattern": "^(?:[0-9]{6,16})?$",
+          "title": "Expected Uid",
+          "type": "string"
+        },
+        "event_name": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Event Name",
+          "type": "string"
+        },
+        "event_sections": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Optional exact labels of the activity's stage selection tabs.",
+          "propertyNames": {
+            "enum": [
+              "normal",
+              "ex",
+              "s"
+            ]
+          },
+          "title": "Event Sections",
+          "type": "object"
+        },
+        "event_stages": {
+          "default": [],
+          "description": "Ordered allowlist of exact event stage codes, normal difficulty only.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 80,
+          "title": "Event Stages",
+          "type": "array"
+        },
+        "copilot_dir": {
+          "default": "",
+          "description": "Local directory of stage-code.json MAA jobs. Empty selects unlocked in-game auto-deploy only.",
+          "title": "Copilot Dir",
+          "type": "string"
+        },
+        "activity_shop_name": {
+          "default": "",
+          "description": "Exact event shop title. Defaults to event_name.",
+          "maxLength": 64,
+          "title": "Activity Shop Name",
+          "type": "string"
+        },
+        "max_event_spend": {
+          "default": 0,
+          "description": "Maximum event tokens per run. Zero disables spending.",
+          "maximum": 1000000,
+          "minimum": 0,
+          "title": "Max Event Spend",
+          "type": "integer"
+        },
+        "max_green_spend": {
+          "default": 0,
+          "description": "Maximum green certificates per run. Zero disables spending.",
+          "maximum": 50000,
+          "minimum": 0,
+          "title": "Max Green Spend",
+          "type": "integer"
+        },
+        "sss_map": {
+          "default": "",
+          "description": "Exact SSS map for one delegation with two proxy cards.",
+          "maxLength": 64,
+          "title": "Sss Map",
+          "type": "string"
+        },
+        "allow_activity_shop": {
+          "default": false,
+          "title": "Allow Activity Shop",
+          "type": "boolean"
+        },
+        "allow_cert_redeem": {
+          "default": false,
+          "title": "Allow Cert Redeem",
+          "type": "boolean"
+        },
+        "allow_sss": {
+          "default": false,
+          "title": "Allow Sss",
+          "type": "boolean"
+        },
+        "allow_event_clear": {
+          "default": false,
+          "title": "Allow Event Clear",
+          "type": "boolean"
+        },
+        "max_auto_stages_per_day": {
+          "default": 2,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Max Auto Stages Per Day",
+          "type": "integer"
+        },
+        "event_clear_mode": {
+          "default": "daily_cap",
+          "enum": [
+            "off",
+            "daily_cap",
+            "rush_all"
+          ],
+          "title": "Event Clear Mode",
+          "type": "string"
+        },
+        "event_clear_tiers": {
+          "default": [
+            "normal",
+            "ex"
+          ],
+          "items": {
+            "enum": [
+              "normal",
+              "ex",
+              "s"
+            ],
+            "type": "string"
+          },
+          "title": "Event Clear Tiers",
+          "type": "array"
+        },
+        "green_cert_mode": {
+          "default": "tier1_tier2",
+          "enum": [
+            "off",
+            "tier1",
+            "tier1_tier2",
+            "all",
+            "custom"
+          ],
+          "title": "Green Cert Mode",
+          "type": "string"
+        },
+        "green_cert_reserve": {
+          "default": 0,
+          "maximum": 50000,
+          "minimum": 0,
+          "title": "Green Cert Reserve",
+          "type": "integer"
+        },
+        "green_cert_items": {
+          "default": [
+            "tier1_headhunt",
+            "tier1_orundum",
+            "tier1_recruit",
+            "tier2_headhunt",
+            "tier2_orundum",
+            "tier2_t3_materials"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Green Cert Items",
+          "type": "array"
+        },
+        "yellow_cert_mode": {
+          "default": "off",
+          "enum": [
+            "off",
+            "pulls_258"
+          ],
+          "title": "Yellow Cert Mode",
+          "type": "string"
+        },
+        "yellow_cert_reserve": {
+          "default": 180,
+          "maximum": 2000,
+          "minimum": 0,
+          "title": "Yellow Cert Reserve",
+          "type": "integer"
+        },
+        "activity_shop_mode": {
+          "default": "priority_only",
+          "enum": [
+            "off",
+            "priority_only",
+            "clear_all",
+            "custom"
+          ],
+          "title": "Activity Shop Mode",
+          "type": "string"
+        },
+        "activity_shop_items": {
+          "default": [
+            "headhunt",
+            "operator_tokens",
+            "module_blocks",
+            "t5_materials",
+            "t4_materials",
+            "t3_materials",
+            "lmd_exp_books"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Activity Shop Items",
+          "type": "array"
+        },
+        "activity_shop_t4t5_whitelist": {
+          "default": [],
+          "description": "An empty list adds no material-name filter to the T4/T5 redemption preview.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Activity Shop T4T5 Whitelist",
+          "type": "array"
+        },
+        "activity_shop_names": {
+          "default": [],
+          "description": "Optional exact item names within allowed categories.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Activity Shop Names",
+          "type": "array"
+        },
+        "activity_shop_excluded": {
+          "default": [],
+          "description": "Excluded exact item names take precedence over every allowlist.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Activity Shop Excluded",
+          "type": "array"
+        },
+        "post_shop_clear_action": {
+          "default": "restore_normal",
+          "enum": [
+            "restore_normal",
+            "keep_farming_event"
+          ],
+          "title": "Post Shop Clear Action",
+          "type": "string"
+        }
+      },
+      "title": "AutopilotAccountPolicy",
+      "type": "object"
+    },
+    "EmulatorConfig": {
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/EmulatorType",
+          "default": "generic_adb"
+        },
+        "adb_path": {
+          "default": "adb",
+          "description": "Path to adb executable or 'adb' in PATH.",
+          "title": "Adb Path",
+          "type": "string"
+        },
+        "adb_endpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ADB serial or host:port, e.g. '127.0.0.1:16384' or '127.0.0.1:5555'.",
+          "title": "Adb Endpoint"
+        },
+        "install_dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional emulator installation directory (for launching instances).",
+          "title": "Install Dir"
+        },
+        "instance_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instance Index"
+        },
+        "expected_resolution": {
+          "default": [
+            1280,
+            720
+          ],
+          "description": "Expected game resolution (width, height). Live sync checks the screen ratio.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Expected Resolution",
+          "type": "array"
+        }
+      },
+      "title": "EmulatorConfig",
+      "type": "object"
+    },
+    "EmulatorType": {
+      "enum": [
+        "generic_adb",
+        "mumu12",
+        "ldplayer",
+        "none"
+      ],
+      "title": "EmulatorType",
+      "type": "string"
+    },
+    "MonthlyCardConfig": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "observed_on": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Date when remaining_days was observed (YYYY-MM-DD, server game-day).",
+          "title": "Observed On"
+        },
+        "remaining_days": {
+          "default": 0,
+          "maximum": 365,
+          "minimum": 0,
+          "title": "Remaining Days",
+          "type": "integer"
+        },
+        "alert_days": {
+          "default": [
+            7,
+            3,
+            1,
+            0
+          ],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Alert Days",
+          "type": "array"
+        }
+      },
+      "title": "MonthlyCardConfig",
+      "type": "object"
+    },
+    "SafetyConfig": {
+      "properties": {
+        "read_only_mode": {
+          "default": true,
+          "description": "Block live first sync, emulator launch, game actions and Windows task changes. Local imports, settings, audit logs and sandbox tasks remain available.",
+          "title": "Read Only Mode",
+          "type": "boolean"
+        },
+        "require_dry_run_before_apply": {
+          "default": true,
+          "description": "Legacy preference. Live game actions always require a fresh confirmed preview.",
+          "title": "Require Dry Run Before Apply",
+          "type": "boolean"
+        },
+        "allow_spend_currency": {
+          "default": false,
+          "description": "Permit explicitly confirmed event token and certificate exchanges within configured limits.",
+          "title": "Allow Spend Currency",
+          "type": "boolean"
+        },
+        "enforce_resolution_check": {
+          "default": true,
+          "description": "Resolution safety setting. Live first sync always requires a 16:9 screen.",
+          "title": "Enforce Resolution Check",
+          "type": "boolean"
+        },
+        "max_actions_per_run": {
+          "default": 20,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Max Actions Per Run",
+          "type": "integer"
+        },
+        "external_lock_paths": {
+          "default": [],
+          "description": "Optional lock files checked before live first sync and during Autopilot execution.",
+          "items": {
+            "type": "string"
+          },
+          "title": "External Lock Paths",
+          "type": "array"
+        }
+      },
+      "title": "SafetyConfig",
+      "type": "object"
+    },
+    "SchedulerConfig": {
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Enable Windows Task Scheduler integration. Local sandbox tasks work independently.",
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "sandbox_mode": {
+          "default": true,
+          "description": "Read and write simulated tasks under data_dir without contacting Windows Task Scheduler. Sandbox tasks never run automatically.",
+          "title": "Sandbox Mode",
+          "type": "boolean"
+        },
+        "windows_task_prefix": {
+          "default": "ArknightsConsole-",
+          "description": "Task name prefix for this console's scheduled data collection.",
+          "title": "Windows Task Prefix",
+          "type": "string"
+        },
+        "protected_prefixes": {
+          "default": [
+            "明日方舟-",
+            "MaaWakeup_",
+            "DSH-",
+            "每日定时关机"
+          ],
+          "description": "Additional task name prefixes to protect. Built-in protections always apply.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Protected Prefixes",
+          "type": "array"
+        }
+      },
+      "title": "SchedulerConfig",
+      "type": "object"
+    },
+    "ServerConfig": {
+      "properties": {
+        "host": {
+          "default": "127.0.0.1",
+          "description": "Bind address. Keep 127.0.0.1 for local-only security.",
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "default": 8765,
+          "maximum": 65535,
+          "minimum": 1024,
+          "title": "Port",
+          "type": "integer"
+        },
+        "open_browser": {
+          "default": true,
+          "title": "Open Browser",
+          "type": "boolean"
+        }
+      },
+      "title": "ServerConfig",
+      "type": "object"
+    },
+    "ServerRegion": {
+      "enum": [
+        "official",
+        "bilibili",
+        "yostar_en",
+        "yostar_jp",
+        "yostar_kr",
+        "txwy_tw"
+      ],
+      "title": "ServerRegion",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "data_dir": {
+      "default": "./data",
+      "description": "Root directory for local account archives, state, logs, and backups.",
+      "title": "Data Dir",
+      "type": "string"
+    },
+    "retention_days": {
+      "default": 30,
+      "maximum": 3650,
+      "minimum": 1,
+      "title": "Retention Days",
+      "type": "integer"
+    },
+    "demo_mode": {
+      "default": false,
+      "title": "Demo Mode",
+      "type": "boolean"
+    },
+    "safety": {
+      "$ref": "#/$defs/SafetyConfig"
+    },
+    "scheduler": {
+      "$ref": "#/$defs/SchedulerConfig"
+    },
+    "server": {
+      "$ref": "#/$defs/ServerConfig"
+    },
+    "accounts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AccountConfig"
+      },
+      "title": "Accounts",
+      "type": "array"
+    }
+  },
+  "title": "Arknights Console Configuration",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -1,0 +1,113 @@
+{
+  "$schema": "./config.schema.json",
+  "schema_version": "1.0",
+  "data_dir": "./data",
+  "retention_days": 30,
+  "demo_mode": false,
+  "safety": {
+    "read_only_mode": true,
+    "require_dry_run_before_apply": true,
+    "allow_spend_currency": false,
+    "enforce_resolution_check": true,
+    "max_actions_per_run": 20,
+    "external_lock_paths": []
+  },
+  "scheduler": {
+    "enabled": false,
+    "sandbox_mode": true,
+    "windows_task_prefix": "ArknightsConsole-",
+    "protected_prefixes": [
+      "明日方舟-",
+      "MaaWakeup_",
+      "DSH-",
+      "每日定时关机"
+    ]
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "open_browser": true
+  },
+  "accounts": [
+    {
+      "id": "main-official",
+      "name": "示例官服账号",
+      "server": "official",
+      "enabled": true,
+      "archived": false,
+      "maa_dir": null,
+      "maa_profile": null,
+      "maa_export_dir": null,
+      "emulator": {
+        "type": "none",
+        "adb_path": "adb",
+        "adb_endpoint": null,
+        "install_dir": null,
+        "instance_index": null,
+        "expected_resolution": [
+          1280,
+          720
+        ]
+      },
+      "monthly_card": {
+        "enabled": false,
+        "observed_on": null,
+        "remaining_days": 0,
+        "alert_days": [
+          7,
+          3,
+          1,
+          0
+        ]
+      },
+      "autopilot": {
+        "enabled": false,
+        "expected_uid": "",
+        "event_name": "",
+        "event_sections": {},
+        "event_stages": [],
+        "copilot_dir": "",
+        "activity_shop_name": "",
+        "max_event_spend": 0,
+        "max_green_spend": 0,
+        "sss_map": "",
+        "allow_activity_shop": false,
+        "allow_cert_redeem": false,
+        "allow_sss": false,
+        "allow_event_clear": false,
+        "max_auto_stages_per_day": 2,
+        "event_clear_mode": "daily_cap",
+        "event_clear_tiers": [
+          "normal",
+          "ex"
+        ],
+        "green_cert_mode": "tier1_tier2",
+        "green_cert_reserve": 0,
+        "green_cert_items": [
+          "tier1_headhunt",
+          "tier1_orundum",
+          "tier1_recruit",
+          "tier2_headhunt",
+          "tier2_orundum",
+          "tier2_t3_materials"
+        ],
+        "yellow_cert_mode": "off",
+        "yellow_cert_reserve": 180,
+        "activity_shop_mode": "priority_only",
+        "activity_shop_items": [
+          "headhunt",
+          "operator_tokens",
+          "module_blocks",
+          "t5_materials",
+          "t4_materials",
+          "t3_materials",
+          "lmd_exp_books"
+        ],
+        "activity_shop_t4t5_whitelist": [],
+        "activity_shop_names": [],
+        "activity_shop_excluded": [],
+        "post_shop_clear_action": "restore_normal"
+      }
+    }
+  ]
+}
