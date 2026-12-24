@@ -4,9 +4,11 @@
 
 **[下载 v0.1.0 正式版 · Windows x64](https://github.com/keeencra/arknights-console/releases/download/v0.1.0/arknights-console-v0.1.0-local-windows-x64.zip)**　·　[夸克网盘备用下载](https://pan.quark.cn/s/a303162b7b19)　·　[SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.0/arknights-console-v0.1.0-local-windows-x64.zip.sha256)　·　[完整使用教程](docs/USER_GUIDE.md)　·　[更新说明](CHANGELOG.md)
 
-两个下载入口提供同一份 ZIP 和校验文件。使用夸克网盘无需提取码。[查看正式版摘要和安装步骤](docs/USER_GUIDE.md#安装与校验)。
+两个下载入口提供同一份 ZIP 和校验文件。夸克无需提取码，网页提示文件超限时请用夸克网盘客户端下载。[查看正式版摘要和安装步骤](docs/USER_GUIDE.md#安装与校验)。
 
 > 完整解压后双击 `start.bat`。想先体验，请打开 `start-demo.bat`。便携版已包含运行环境，无需安装 Python、Node.js 或配置模型服务。
+>
+> **安装包不含 MAA。** 体验示例或导入已有导出文件无需安装 MAA。首次实机同步请自行[下载 MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases)，解压到独立、长期保留的目录。
 
 ![常规培养页面，使用示例档案对照当前练度、培养目标和库存缺口](docs/images/training.png)
 
