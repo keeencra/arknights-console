@@ -42,10 +42,18 @@ class CertsTrackerState(BaseModel):
     green_certs: int = Field(default=0, ge=0)
     yellow_certs: int = Field(default=0, ge=0)
     red_certs: int = Field(default=0, ge=0)
+    observed_zero: list[str] = Field(default_factory=list)
     green_tier1_done: bool = False
     green_tier2_done: bool = False
     yellow_258_ready: bool = False
     period: str = ""
+
+    def observe(self, key: str, amount: int) -> None:
+        setattr(self, key, amount)
+        if amount == 0 and key not in self.observed_zero:
+            self.observed_zero.append(key)
+        if amount and key in self.observed_zero:
+            self.observed_zero.remove(key)
 
     def current_month(self, now: datetime) -> None:
         current = game_date(now)[:7]
@@ -55,6 +63,7 @@ class CertsTrackerState(BaseModel):
 
 
 class WeeklyTrackerState(BaseModel):
+    annihilation_limit: int = Field(default=1800, ge=1200, le=1800)
     annihilation_orundum: int = Field(default=0, ge=0, le=1800)
     sss_completed: bool = False
     rogue_note: str = ""
@@ -66,9 +75,12 @@ class WeeklyTrackerState(BaseModel):
     week_until: datetime | None = None
     sss_until: datetime | None = None
 
-    def observe(self, amount: int, at: datetime, source: str) -> None:
+    def observe(self, amount: int, at: datetime, source: str, limit: int = 1800) -> None:
+        if limit not in range(1200, 1801, 50) or not 0 <= amount <= limit:
+            return
         if self.annihilation_at and self.annihilation_at.tzinfo and self.annihilation_at >= at:
             return
+        self.annihilation_limit = limit
         self.annihilation_orundum = amount
         self.annihilation_at = at
         self.annihilation_source = source
@@ -79,6 +91,7 @@ class WeeklyTrackerState(BaseModel):
         month, self.sss_until = spans["sss"]
         at = self.annihilation_at
         if not at or not at.tzinfo or not week <= at <= now:
+            self.annihilation_limit = 1800
             self.annihilation_orundum, self.annihilation_source, self.annihilation_at = 0, "", None
         note_at = self.annihilation_note_at
         if not note_at or not note_at.tzinfo or not week <= note_at <= now:
@@ -86,7 +99,7 @@ class WeeklyTrackerState(BaseModel):
         if not self.sss_at or not self.sss_at.tzinfo or not month <= self.sss_at <= now:
             self.sss_completed, self.sss_at = False, None
         if hit := detect_weekly_from_maa_logs(maa_dir, now):
-            self.observe(hit["annihilation_orundum"], hit["observed_at"], hit["source"])
+            self.observe(hit["annihilation_orundum"], hit["observed_at"], hit["source"], hit.get("annihilation_limit", 1800))
 
 
 class SanityPullPlanState(BaseModel):
@@ -224,11 +237,11 @@ def get_operations_overview(config: AppConfig, data_dir: Path) -> dict[str, Any]
         pulls = estimate_pulls(lookup, state.plan.extra_tickets)
 
         # Auto-fill certs from depot if not yet saved or currently 0
-        if state.certs.yellow_certs == 0 and lookup.get("4004", 0) > 0:
+        if "yellow_certs" not in state.certs.observed_zero and state.certs.yellow_certs == 0 and lookup.get("4004", 0) > 0:
             state.certs.yellow_certs = lookup["4004"]
-        if state.certs.green_certs == 0 and lookup.get("4005", 0) > 0:
+        if "green_certs" not in state.certs.observed_zero and state.certs.green_certs == 0 and lookup.get("4005", 0) > 0:
             state.certs.green_certs = lookup["4005"]
-        if state.certs.red_certs == 0 and lookup.get("4006", 0) > 0:
+        if "red_certs" not in state.certs.observed_zero and state.certs.red_certs == 0 and lookup.get("4006", 0) > 0:
             state.certs.red_certs = lookup["4006"]
 
         # Auto-detect active event from local MAA resource if empty

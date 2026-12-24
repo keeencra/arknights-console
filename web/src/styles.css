@@ -623,7 +623,11 @@ body {
   margin-right: 6px;
   border-radius: 50%;
 }
-.appearance .panel {
+.client-updates summary { list-style: none; }
+.client-updates .panel { max-height: 75vh; overflow: auto; line-height: 1.6; }
+.client-updates .toolbar a { color: var(--accent); text-underline-offset: 3px; }
+.client-updates input { accent-color: var(--accent); }
+.client-updates .panel, .appearance .panel {
   position: absolute;
   right: 0;
   top: calc(100% - 8px);

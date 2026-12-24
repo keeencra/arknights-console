@@ -22,12 +22,11 @@ from typing import Any
 
 from core.adapters.emulator import EmulatorError, create_emulator_adapter
 from core.adapters.maa_watcher import sync_account_exports
+from core.automation.routine_screen import read_routine
 from core.automation.safety import EmergencyStopSignal
 from core.automation.vision import (
     detect_riic_layout,
-    parse_certs_and_weekly_from_ocr,
     refresh_shop_inventory,
-    run_windows_ocr,
     scan_activity_shop,
 )
 from core.config import AccountConfig, AppConfig
@@ -194,18 +193,18 @@ def run_auto_collect(
             try:
                 captured_at = datetime.now(UTC)
                 img = adapter.capture_screen()
-                hits = parse_certs_and_weekly_from_ocr(run_windows_ocr(img))
+                hits = read_routine(img, acc.maa_dir)
                 if "green_certs" in hits:
-                    state.certs.green_certs = hits["green_certs"]
+                    state.certs.observe("green_certs", hits["green_certs"])
                     ocr_fields.append("green_certs")
                 if "yellow_certs" in hits:
-                    state.certs.yellow_certs = hits["yellow_certs"]
+                    state.certs.observe("yellow_certs", hits["yellow_certs"])
                     ocr_fields.append("yellow_certs")
                 if "red_certs" in hits:
-                    state.certs.red_certs = hits["red_certs"]
+                    state.certs.observe("red_certs", hits["red_certs"])
                     ocr_fields.append("red_certs")
                 if "annihilation_orundum" in hits:
-                    state.weekly.observe(hits["annihilation_orundum"], captured_at, "OCR")
+                    state.weekly.observe(hits["annihilation_orundum"], captured_at, "OCR", hits.get("annihilation_limit", 1800))
                     ocr_fields.append("annihilation_orundum")
             except (EmulatorError, OSError):
                 pass

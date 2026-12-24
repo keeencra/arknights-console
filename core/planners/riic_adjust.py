@@ -142,6 +142,8 @@ def adjust_riic(original: dict, box: dict, snapshot: dict, minute: int) -> dict:
     checks = [None] * len(shifts)
     removed, gaps = set(), []
     ranks = {}
+    # A rest slot covers one shift. It is not evidence of restored mood.
+    rested = set()
     for i in order:
         shift = shifts[i]
         hours = ceil(shift["minutes"] / 60)
@@ -195,19 +197,26 @@ def adjust_riic(original: dict, box: dict, snapshot: dict, minute: int) -> dict:
         attendance.update(used)
         spent.update(dict.fromkeys(used, hours))
         low = {n for n, v in mood.items() if v is not None and v - spent[n] < hours + 1}
+        rested.difference_update(used)
+        eligible = matched - protected - used
         rest = sorted(
-            ((tired | low) & matched) - protected - used,
-            key=lambda n: (n not in tired, mood.get(n, 0), n),
+            (tired | low) & eligible,
+            key=lambda n: (n in rested, n not in tired, mood.get(n, 0), n),
         )
+        required = set(rest) - rested
         resting = set()
         for j, room in enumerate(groups["dormitory"]):
             selected = rooms["dormitory"][j]["operators"]
             for n in [*rest, *preferred["dormitory", j], *room["staff"]]:
                 if len(selected) == room["limit"]:
                     break
-                if n in matched - protected - used - resting:
+                if n in eligible and n not in resting:
                     selected.append(n)
                     resting.add(n)
+        missing = required - resting
+        if missing:
+            gaps.append(f"第 {i + 1} 班 · 宿舍床位不足，{len(missing)} 人待安排休息。")
+        rested.update(resting)
         for (kind, j), prior in preferred.items():
             after = rooms[kind][j]["operators"]
             if after != prior:
@@ -216,7 +225,7 @@ def adjust_riic(original: dict, box: dict, snapshot: dict, minute: int) -> dict:
             "changes": changes,
             "unknown": sorted(used - mood.keys()),
             "resting": sorted(resting & set(rest)),
-            "unplaced": sorted(set(rest) - resting),
+            "unplaced": sorted(missing),
         }
         plans[i] = {
             "name": shift["name"],

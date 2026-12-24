@@ -1,17 +1,19 @@
-# 使用教程 · v0.1.0
+# 使用教程 · v0.1.1
 
-[返回首页](../README.md) · [正式版下载](https://github.com/keeencra/arknights-console/releases/tag/v0.1.0) · [版本变化](../CHANGELOG.md)
+[返回首页](../README.md) · [正式版下载](https://github.com/keeencra/arknights-console/releases/tag/v0.1.1) · [版本变化](../CHANGELOG.md)
+
+从旧版升级前请先看[备份与升级](#备份与升级)。v0.1.0 需要手动下载本次更新。
 
 ## 安装与校验
 
 **安装包不含 MAA、模拟器或游戏。** 体验示例、导入现成的干员与仓库文件、制定培养计划都可以直接进行。需要从游戏中采集资料时，请先看下方的[实机准备](#可选实机识别)。
 
-从 [GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.0) 或 [夸克网盘](https://pan.quark.cn/s/a303162b7b19) 下载。夸克无需提取码，遇到「文件下载超限」时请用夸克网盘客户端，或改用 GitHub。两处文件的校验方式相同。
+从 [GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.1) 或 [夸克网盘](https://pan.quark.cn/s/b3c12b06b63f) 下载。夸克无需提取码，遇到「文件下载超限」时请用夸克网盘客户端，或改用 GitHub。两处文件的校验方式相同。
 
-适用于 Windows 10 / 11 x64。下载 `arknights-console-v0.1.0-local-windows-x64.zip` 和同名的 `.sha256` 文件，放在同一个目录。在该目录打开 PowerShell，运行以下命令。
+适用于 Windows 10 / 11 x64。下载 [客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.1/arknights-console-v0.1.1-local-windows-x64.zip) 和同名的 [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.1/arknights-console-v0.1.1-local-windows-x64.zip.sha256)，放在同一个目录。在该目录打开 PowerShell，运行以下命令。
 
 ```powershell
-$zip = 'arknights-console-v0.1.0-local-windows-x64.zip'
+$zip = 'arknights-console-v0.1.1-local-windows-x64.zip'
 $expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
 if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
     throw '校验不一致，请重新下载'
@@ -19,7 +21,7 @@ if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip 
 '校验通过'
 ```
 
-本次正式版的 SHA-256 为 `cd648fc78a87cd2d41aaae753ebc1fe2ce78db145e7a034119eb877b1e1401e6`。校验失败时先停止，核对版本和下载来源。
+本次正式版的 SHA-256 为 `4d19ab7ba8898920227f62c22a5341333ef0578213f5d3e651a5447d3e2c74b6`。校验失败时先停止，核对版本和下载来源。
 
 1. 把 ZIP 完整解压到一个新的可写文件夹。保留 `_internal`，不要在压缩包内启动。
 2. 双击 `start-demo.bat` 可体验虚构账号。演示结束后点击「退出演示后台」。
@@ -46,6 +48,8 @@ if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip 
 ## 基建班表
 
 在「基建经营中心」核对贸易站、制造站和发电站数量。以 243 为例，对应 2 间贸易站、4 间制造站、3 间发电站。选择两班或三班和首班时间，生成后逐个查看房间名单、产物、中枢联动、候补与技能。检查跨午夜时段、重复进驻、缺员和空档。技能数值用于估算，实际效率请以游戏为准。
+
+按实况调整两班班表时，先检查宿舍名单和未安排休息的提示。床位优先分给尚未休息的干员。若仍有缺口，请调整人员或班次。排进宿舍不代表心情已经回满。
 
 未满级的房间还需检查工位数。导出或保存班表不会改变游戏内人员。将文件交给其他工具前请独立核对其执行策略和无人机设置。
 
@@ -76,6 +80,8 @@ if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip 
 3. 在「设置向导」填入包含 `MAA.exe` 的目录、对应配置名、ADB 程序路径、该实例的地址、实测分辨率和游戏首页完整 UID。保存后先做「本地自检」。首次使用还没有日志和导出，可能提示缺少 `debug/gui.log`、干员或仓库数据。
 4. 核对游戏首页，关闭公告，确认没有其他程序在操作这台设备。只在本次同步期间关闭「只读安全模式」，到「新手引导」确认启动同步。结束后恢复只读，核对各步骤及导出时间。若 MAA 已生成新文件但后续页面识别失败，先核实账号和时间，再用「导入本地数据」读取，无需重复启动实机操作。
 
+**v0.1.1** 在确认账号和仓库页面后会自动返回首页，识别凭证和本周剿灭进度，再回到首页核对龙门币。没有配置活动商店时会跳过该步骤。只有本次仓库导出与首页读数能互相核对时才使用精确金额，原始导出保留不变。
+
 > **v0.1.0 首次同步提示**
 >
 > MAA 识别完仓库后可能停在仓库页。若此时提示「请在绑定账号的游戏首页开始同步」，先等 MAA 退出并恢复只读，再手动回到游戏首页核对 UID。打开「运行与档案」，检查两份数据是否已归档、时间是否为本次同步。若只有 MAA 目录生成了新文件，回到「新手引导」点「导入本地数据」。提示「未发现新的本地导出文件」时，先对比现有档案的时间和数量。干员与仓库已更新，也不代表后续凭证和活动页面已完成识别。
@@ -85,6 +91,12 @@ if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip 
 首次实机同步会操作游戏页面并可能临时更改 MAA 配置。请使用独立空闲设备、独立 ADB 地址和对应账号的 MAA，确保其他自动化已退出，游戏停在匹配的首页。安装 Windows 简体中文 OCR，核对区服、UID 和 16:9 横屏后再按界面提示逐次确认。完成后建议恢复只读。
 
 基建实机核对还需 1920×1080、MAA 中文识别资源、干员明细和关联的森空岛布局。正式版仅提供核对，未开放实际换班、订单交付或收货。遇到不符立即停止，核对屏幕和记录后再决定下一步。
+
+## 检查更新
+
+正式页面默认每 24 小时至多自动查询一次 GitHub 正式版。点击顶部「版本更新」可以取消「每天自动检查正式版」，也可以用「立即检查」手动查询。演示模式不检查。无法联网时可继续使用本地功能。
+
+发现新版后，可查看更新说明。发布包和校验文件齐全时，会同时显示 Windows x64 下载和 SHA-256 校验入口。按上文的校验步骤将文件名换成对应版本，确认无误后再升级。客户端不会自动下载安装，也不会更新 MAA。
 
 ## 备份与升级
 

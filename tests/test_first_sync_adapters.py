@@ -254,6 +254,46 @@ def test_navigation_rechecks_foreground_after_ocr(cfg, fake):
     device.tap_normalized.assert_not_called()
 
 
+@pytest.mark.parametrize("state", ["unknown", "changed", "wrong-home", "depot"])
+def test_warehouse_exit_needs_preverified_account_and_two_matching_frames(
+    cfg, fake, monkeypatch, state
+):
+    cfg.safety.read_only_mode = False
+    reader = Mock()
+    reader.home.side_effect = [True, True, True, False, False, state != "wrong-home"]
+    monkeypatch.setattr(navigator, "reader_for", lambda _: reader)
+    signal = EmergencyStopSignal()
+    monkeypatch.setattr(signal, "wait", lambda _: False)
+    nav = navigator.prepare_maa_navigation(cfg.accounts[0], cfg, signal)
+    reader.line.side_effect = lambda image, rect, threshold: {
+        502: "基础物品", 594: "养成材料", 686: "特别纪念", 685: "保险库"
+    }.get(int(rect[0] / 1.25), "") if state != "unknown" else ""
+    if state == "changed":
+        device = fake.adapter.return_value
+        im = device.capture_screen.return_value
+        device.capture_screen.side_effect = [im, im, Image.new("RGB", im.size, "white")]
+    if state == "depot":
+        navigator._leave_depot(nav)
+    else:
+        from core.adapters.emulator import EmulatorError
+
+        with pytest.raises(EmulatorError):
+            navigator._leave_depot(nav)
+    assert fake.adapter.return_value.tap_normalized.call_count == int(state in ("depot", "wrong-home"))
+
+
+def test_maa_rejects_unrelated_profile_before_writing_or_starting(cfg, fake):
+    cfg.safety.read_only_mode = False
+    acc = cfg.accounts[0]
+    acc.emulator.type = EmulatorType.GENERIC_ADB
+    gui = Path(acc.maa_dir) / "config/gui.new.json"
+    original = gui.read_bytes()
+    result = maa_runner.run_maa_wakeup_and_update(acc, cfg)
+    assert not result.ok and "地址" in result.message
+    assert gui.read_bytes() == original
+    fake.launch.assert_not_called()
+
+
 def test_verified_navigation_collects_current_account_and_returns_home(cfg, fake, monkeypatch):
     cfg.safety.read_only_mode = False
     signal = EmergencyStopSignal()

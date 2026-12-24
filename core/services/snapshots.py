@@ -23,6 +23,7 @@ ALLOWED = re.compile(
     r"state/(?:operations|collection-[a-z_]+-[a-zA-Z0-9_-]+)\.json"
     r"|state/(?:modules|training)-[a-f0-9]{64}\.json"
     r"|riic/riic-[a-zA-Z0-9_-]+-(?:243|252|153|imported)\.json"
+    r"|accounts/[a-zA-Z0-9_-]+/lobby-balance\.json"
     r"|accounts/[a-zA-Z0-9_-]+/(?:import-[a-f0-9]{16}/)?latest_(?:OperBox|Depot)Data\.json"
 )
 
@@ -38,6 +39,8 @@ def _current(config: AppConfig, root: Path) -> dict[str, bytes]:
         )
         _checked(root, f"accounts/{account.id}")
         folder = archive_directory(account, root).relative_to(root.resolve()).as_posix()
+        if not account.maa_export_dir:
+            names.append(f"{folder}/lobby-balance.json")
         names.extend(f"{folder}/latest_{key}Data.json" for key in ("Depot", "OperBox"))
     output = {}
     size = 0

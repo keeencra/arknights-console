@@ -2,13 +2,21 @@
 
 从 MAA 导入干员和仓库，算清一个培养目标还差哪些材料，排好下一班基建人员。支持多个独立档案，日常规划在 Windows 本机完成。
 
-**[下载 v0.1.0 正式版 · Windows x64](https://github.com/keeencra/arknights-console/releases/download/v0.1.0/arknights-console-v0.1.0-local-windows-x64.zip)**　·　[夸克网盘备用下载](https://pan.quark.cn/s/a303162b7b19)　·　[SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.0/arknights-console-v0.1.0-local-windows-x64.zip.sha256)　·　[完整使用教程](docs/USER_GUIDE.md)　·　[更新说明](CHANGELOG.md)
+**[下载 v0.1.1 正式版 · Windows x64](https://github.com/keeencra/arknights-console/releases/download/v0.1.1/arknights-console-v0.1.1-local-windows-x64.zip)**　·　[夸克网盘备用下载](https://pan.quark.cn/s/b3c12b06b63f)　·　[SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.1/arknights-console-v0.1.1-local-windows-x64.zip.sha256)　·　[完整使用教程](docs/USER_GUIDE.md)　·　[更新说明](CHANGELOG.md)
 
 两个下载入口提供同一份 ZIP 和校验文件。夸克无需提取码，网页提示文件超限时请用夸克网盘客户端下载。[查看正式版摘要和安装步骤](docs/USER_GUIDE.md#安装与校验)。
 
 > 完整解压后双击 `start.bat`。想先体验，请打开 `start-demo.bat`。便携版已包含运行环境，无需安装 Python、Node.js 或配置模型服务。
 >
 > **安装包不含 MAA。** 体验示例或导入已有导出文件无需安装 MAA。首次实机同步请自行[下载 MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases)，解压到独立、长期保留的目录。
+
+## v0.1.1 更新亮点
+
+首次同步在仓库采集后会自动返回首页，核对凭证、剿灭周进度和精确龙门币。两班排班会优先为还没休息的干员安排床位，床位不足时给出提示。
+
+**从 v0.1.0 升级**　请先[备份档案与手记](docs/USER_GUIDE.md#备份与升级)，手动下载并解压到新目录。新版顶部的「版本更新」默认每 24 小时至多自动查询一次 GitHub 正式版，可以关闭或手动检查。不上传游戏资料，不自动安装。
+
+**ZIP 的 SHA-256**　`4d19ab7ba8898920227f62c22a5341333ef0578213f5d3e651a5447d3e2c74b6`
 
 ![常规培养页面，使用示例档案对照当前练度、培养目标和库存缺口](docs/images/training.png)
 
@@ -18,7 +26,7 @@
 2. 在「新手引导」点击「导入本地数据」，到「运行与档案」核对当前账号、干员数量和仓库更新时间。
 3. 在「常规培养」添加一名已有干员，填写目标，查看材料缺口并保存。切换到「模组培养」可以单独规划模组阶段。
 
-安装和升级前请阅读[版本说明](https://github.com/keeencra/arknights-console/releases/tag/v0.1.0)。下载区域中的 **Source code** 是源码归档，玩家请选择文件名含 `windows-x64` 的 ZIP。
+安装和升级前请阅读[版本说明](https://github.com/keeencra/arknights-console/releases/tag/v0.1.1)。下载区域中的 **Source code** 是源码归档，玩家请选择文件名含 `windows-x64` 的 ZIP。
 
 ## 你可以做什么
 

@@ -122,7 +122,7 @@ export function Board({ account: a, overview, open, pending }: {
     </section>
     <section className="card"><div className="card-head"><h2>资源概览</h2>
       <button className="btn btn-sm" onClick={() => open('modeDesk')}>兑换设置与作战　→</button></div>
-      <div className="t-stock">{a.depot.currency.map(c => <div key={c.id}><span>{c.name}</span><b>{c.count.toLocaleString()}</b></div>)}
+      <div className="t-stock">{a.depot.currency.map(c => <div key={c.id}><span>{c.name}{c.id === '4001' && a.depot.lmd_verified_at && ' · 首页核对'}</span><b>{c.count.toLocaleString()}</b></div>)}
         {!a.depot.currency.length && <span>暂无可核实的核心资源。请在新手引导中导入完整仓库。</span>}</div>
     </section>
   </>

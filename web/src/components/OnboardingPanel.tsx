@@ -363,7 +363,7 @@ export default function OnboardingPanel({
           <div className="plan-row">
             <div>
               <strong>实机同步 · {account.name}</strong>
-              <p className="muted-small">需绑定 UID 和独立 ADB 地址，确认 MAA 已退出、模拟器空闲。同步会临时修改 MAA 配置并在游戏内自动点击、滑动和截图。</p>
+              <p className="muted-small">请自行下载 MAA 并绑定独立 ADB 地址和完整 UID。先让游戏停在本号首页，关闭弹窗，确认 MAA 已退出、模拟器空闲。同步会临时修改 MAA 配置并在游戏内自动点击、滑动和截图。</p>
               {health.read_only_mode && <p className="muted-small">只读模式下仅可导入本地数据。</p>}
             </div>
             <button className="btn" disabled={!canLaunch} onClick={() => void runFirstSync('live')}>

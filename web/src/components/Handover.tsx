@@ -25,7 +25,7 @@ function nextStep(a: AccountOverview, monitor: Monitor, demo: boolean, operation
   if (due) return [due, 'notebook', '查看目标']
   const weekly = operations?.state.weekly
   const nearReset = (until?: string) => !!until && Date.parse(until) - Date.now() <= 86400000
-  if (weekly && nearReset(weekly.week_until) && weekly.annihilation_orundum < 1800) {
+  if (weekly && nearReset(weekly.week_until) && weekly.annihilation_orundum < (weekly.annihilation_limit ?? 1800)) {
     return ['剿灭即将重置，请核对合成玉', 'routine', '核对周常']
   }
   if (nearReset(weekly?.sss_until) && !operations?.computed.sss_rewards?.complete) {

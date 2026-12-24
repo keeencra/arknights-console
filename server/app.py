@@ -37,11 +37,10 @@ from core.automation.actions import probe_account_emulator
 from core.automation.autopilot import AutopilotManager
 from core.automation.continuity import BatchOptions, simulate_strategy
 from core.automation.ledger import Ledger, exclusive_run
+from core.automation.routine_screen import read_routine
 from core.automation.safety import AutopilotSafetyGuard, SafetyViolationError
 from core.automation.vision import (
     detect_riic_layout,
-    parse_certs_and_weekly_from_ocr,
-    run_windows_ocr,
     scan_activity_shop,
 )
 from core.config import (
@@ -83,6 +82,7 @@ from core.services.overview import (
     resolve_account_dir,
     scheduled_tasks_overview,
 )
+from core.services.updates import check_updates
 from server.riic import mount_base
 from server.terminal import mount_terminal, protect_request
 
@@ -292,6 +292,13 @@ def create_app(
             "account_count": len(current.active_accounts()),
             "emergency_stop": app.state.safety_guard.emergency_stop.is_triggered,
         }
+
+    @app.post("/api/updates", dependencies=[Depends(require_account_mode)])
+    def client_updates(action: Literal["status", "manual", "auto", "enable", "disable"] = "status"):
+        try:
+            return check_updates(app.state.data_dir, action)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, "无法读写本机更新设置，请检查数据目录。") from exc
 
     @app.get("/api/config")
     def get_config() -> dict[str, Any]:
@@ -765,19 +772,19 @@ def create_app(
             try:
                 captured_at = datetime.now(UTC)
                 img = adapter.capture_screen()
-                ocr_hits = parse_certs_and_weekly_from_ocr(run_windows_ocr(img))
+                ocr_hits = read_routine(img, acc.maa_dir)
                 ocr_used = True
                 if "green_certs" in ocr_hits:
-                    state.certs.green_certs = ocr_hits["green_certs"]
+                    state.certs.observe("green_certs", ocr_hits["green_certs"])
                     updated.append("绿票(OCR)")
                 if "yellow_certs" in ocr_hits:
-                    state.certs.yellow_certs = ocr_hits["yellow_certs"]
+                    state.certs.observe("yellow_certs", ocr_hits["yellow_certs"])
                     updated.append("黄票(OCR)")
                 if "red_certs" in ocr_hits:
-                    state.certs.red_certs = ocr_hits["red_certs"]
+                    state.certs.observe("red_certs", ocr_hits["red_certs"])
                     updated.append("红票(OCR)")
                 if "annihilation_orundum" in ocr_hits:
-                    state.weekly.observe(ocr_hits["annihilation_orundum"], captured_at, "OCR")
+                    state.weekly.observe(ocr_hits["annihilation_orundum"], captured_at, "OCR", ocr_hits.get("annihilation_limit", 1800))
                     updated.append("剿灭合成玉(OCR)")
             except (EmulatorError, OSError):
                 pass

@@ -3,7 +3,7 @@
   Build a standalone Windows portable zip package (no Python/Node required for end users).
 #>
 param(
-  [string]$Version = "0.1.0-local",
+  [string]$Version = "0.1.1-local",
   [string]$PythonExe = "",
   [string]$NodeLicense = "",
   [switch]$PreparedPython

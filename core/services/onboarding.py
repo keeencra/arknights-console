@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +14,10 @@ from core import __version__
 from core.adapters.emulator import EmulatorError, create_emulator_adapter
 from core.adapters.maa_runner import detect_active_external_lock, run_maa_wakeup_and_update
 from core.automation.actions import probe_account_emulator
-from core.automation.navigator import run_handsfree_game_collection
+from core.automation.navigator import prepare_maa_navigation, run_handsfree_game_collection
 from core.automation.safety import EmergencyStopSignal, SafetyViolationError
 from core.config import AppConfig
+from core.services.accounts import save_lobby_balance
 from core.services.collector import run_auto_collect
 from core.services.doctor import run_doctor_check
 
@@ -125,6 +127,8 @@ def run_first_sync(
     config = config.model_copy(update={"data_dir": str(data_dir.resolve())})
     steps: list[dict[str, str]] = []
     override_shop = None
+    prepared = None
+    started = datetime.now(UTC)
 
     def add_step(name: str, ok: bool, detail: str) -> None:
         steps.append({"step": name, "status": "ok" if ok else "warn", "detail": detail})
@@ -142,6 +146,11 @@ def run_first_sync(
         if launch_maa:
             if sys.platform != "win32":
                 return failed("当前系统不支持启动 MAA，请使用本地数据导入。")
+            signal.check()
+            if launch_emulator and acc.maa_dir:
+                prepared = prepare_maa_navigation(acc, config, signal)
+                if prepared:
+                    add_step("verify_home", True, "本号首页 UID 和前台游戏已核对")
             signal.check()
             maa = run_maa_wakeup_and_update(acc, config, stop_signal=signal, timeout_seconds=300)
             add_step("maa_wakeup_update", maa.ok, maa.message)
@@ -177,7 +186,8 @@ def run_first_sync(
             if not ready:
                 return failed(probe.get("message") or "模拟器未通过分辨率检查。")
 
-            nav = run_handsfree_game_collection(acc, config, stop_signal=signal)
+            navigation = {"prepared": prepared} if prepared else {}
+            nav = run_handsfree_game_collection(acc, config, stop_signal=signal, **navigation)
             steps.extend(nav.steps)
             if nav.stopped or signal.is_triggered:
                 return failed("首次同步已急停。", stopped=True)
@@ -201,6 +211,12 @@ def run_first_sync(
     snapshot = collected.get("accounts", {}).get(acc.id)
     if not collected.get("ok") or not snapshot:
         return failed("未生成当前账号的采集结果。")
+    if prepared:
+        exact = not acc.maa_export_dir and save_lobby_balance(
+            data_dir / "accounts" / acc.id, acc.id, nav.lmd, started
+        )
+        add_step("lobby_lmd", exact, f"首页龙门币已核对，{nav.lmd:,}" if exact else
+                 "未能将首页龙门币与本次仓库导出对应，保留 MAA 数值，可能有取整。")
     updates = snapshot.get("exports_updated")
     detail = "已归档 " + "、".join(updates) if updates else "未发现新的本地导出文件"
     add_step("auto_collect", bool(updates), detail)

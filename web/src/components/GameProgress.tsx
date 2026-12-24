@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { formatTime } from './DataSource'
 
-type Counter = { obtained: number; total: number } | { strip: number; device: number }
+type Counter = { amount: number; limit: number } | { obtained: number; total: number } | { strip: number; device: number }
 type Value = string | number | Counter
 export type ObservationMap = Record<string, { at: string; value: Value; source: string }>
 interface Picture {
   first?: Record<string, string>
   missions?: Record<string, string>
-  annihilation?: number
+  annihilation?: number | { amount: number; limit: number }
   medals?: Counter
   sss?: Counter
 }
@@ -22,6 +22,7 @@ const labels: Record<string, string> = {
 function describe(value: Value) {
   if (typeof value === 'string') return labels[value] ?? '待核实'
   if (typeof value === 'number') return value + ' / 1800'
+  if (value && 'amount' in value) return value.amount + ' / ' + value.limit
   if (value && 'obtained' in value) return value.obtained + ' / ' + value.total + ' 枚'
   if (value && 'strip' in value) return value.strip + ' / 60 · ' + value.device + ' / 24'
   return '待核实'

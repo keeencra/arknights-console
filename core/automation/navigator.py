@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps, ImageStat
 
 from core.adapters.emulator import (
     ARKNIGHTS_PACKAGES,
@@ -20,6 +20,7 @@ from core.adapters.emulator import (
 )
 from core.adapters.maa_runner import detect_active_external_lock
 from core.automation.ledger import game_label
+from core.automation.routine_screen import Screen, reader_for
 from core.automation.safety import EmergencyStopSignal, SafetyViolationError
 from core.automation.vision import (
     _depot_count_map,
@@ -54,6 +55,7 @@ class NavigationCollectResult:
     activity_shop: dict[str, Any] = field(default_factory=dict)
     steps: list[dict[str, str]] = field(default_factory=list)
     stopped: bool = False
+    lmd: int | None = None
 
 
 @dataclass
@@ -65,6 +67,7 @@ class _Navigation:
     account: AccountConfig
     config: AppConfig
     identified: bool = False
+    reader: Any = None
 
     def check(self) -> None:
         self.stop.check()
@@ -76,6 +79,19 @@ class _Navigation:
             raise EmulatorError("前台应用与账号区服不符")
         self.stop.check()
 
+    def stable_tap(self, image: Image.Image, x: int, y: int, delay: float = 2.6) -> None:
+        """Never act on an old screenshot after OCR, including a newly opened dialog."""
+        if not self.identified:
+            raise EmulatorError("尚未核实绑定账号")
+        current = self.capture()
+        first = image.convert("RGB").resize((768, 432))
+        second = current.convert("RGB").resize((768, 432))
+        diff = ImageChops.difference(first, second)
+        local = diff.crop((x - 15, y - 10, x + 15, y + 10))
+        if max(ImageStat.Stat(diff).mean) > 19 or max(ImageStat.Stat(local).mean) > 20:
+            raise EmulatorError("画面或入口有变化，请重新核实当前页面")
+        self.tap((x / 768, y / 432), delay)
+
     def observe(self) -> tuple[Image.Image, list[dict[str, Any]], str]:
         image = self.capture()
         lines = read_game_screen(image, run_windows_ocr, expect_home=not self.identified)
@@ -83,7 +99,13 @@ class _Navigation:
         text = "".join(game_label(row["text"]) for row in lines)
         if any(word in text for word in ("购买数量", "确认购买", "支付", "重新登录", "切换账号", "补充理智", "断开连接")):
             raise EmulatorError("遇到确认、支付或账号异常页面，已停止导航")
-        if _is_home_screen(text):
+        if self.reader and Screen(self.reader, image).home(self.account.autopilot.expected_uid):
+            ids = _labelled_ids(lines, image.width)
+            if ids and ids != [self.account.autopilot.expected_uid]:
+                raise EmulatorError("首页 UID 读数冲突")
+            self.check()
+            self.identified = True
+        elif _is_home_screen(text):
             if not matches_home_uid(image, lines, self.account.autopilot.expected_uid, run_windows_ocr):
                 raise EmulatorError("首页 UID 与绑定账号不符或无法识别")
             self.check()
@@ -220,8 +242,66 @@ def read_game_screen(
     return result
 
 
+def prepare_maa_navigation(account, config, stop):
+    """Authorize warehouse exit only inside the same verified first-sync operation."""
+    stop.check()
+    if config.demo_mode or config.safety.read_only_mode or not account.autopilot.expected_uid:
+        raise EmulatorError("请先绑定本号并允许实机识别。")
+    reader = reader_for(account.maa_dir)
+    if reader is None:
+        return None
+    device = create_emulator_adapter(account.emulator)
+    if not device:
+        raise EmulatorError("未绑定模拟器。")
+    device.stop_signal = stop
+    nav = _Navigation(device, stop, account, config, reader=reader)
+    image, _, _ = nav.observe()
+    if not Screen(reader, image).home(account.autopilot.expected_uid):
+        raise EmulatorError("请先在绑定账号首页核对 UID，再启动 MAA。")
+    _verified_home(nav)
+    return nav
+
+
+def _verified_home(nav):
+    image = nav.capture()
+    if not Screen(nav.reader, image).home(nav.account.autopilot.expected_uid):
+        raise EmulatorError("未通过首页账号和 UID 复核")
+    nav.check()
+    return image
+
+
+def _leave_depot(nav):
+    image, _, _ = nav.observe()
+    page = Screen(nav.reader, image)
+    if page.home(nav.account.autopilot.expected_uid):
+        return
+    if not page.depot() or not Screen(nav.reader, nav.capture()).depot():
+        raise EmulatorError("MAA 完成后未能核实首页或仓库，已停止导航")
+    nav.stable_tap(image, 27, 23)
+    _verified_home(nav)
+
+
 def _open_nav_and_goto(nav: _Navigation, target: str) -> None:
     image, lines, text = nav.observe()
+    if nav.reader:
+        page = Screen(nav.reader, image)
+        uid = nav.account.autopilot.expected_uid
+        if page.certs() or page.terminal():
+            nav.stable_tap(image, 27, 23)
+            image = _verified_home(nav)
+            page = Screen(nav.reader, image)
+        if page.home(uid):
+            if target == "首页":
+                return
+            if target == "采购中心" and page.text((440, 252, 554, 323)) == target:
+                nav.stable_tap(image, 490, 298)
+                return
+            if target == "终端" and page.text((540, 70, 618, 120)) == target:
+                nav.stable_tap(image, 572, 98)
+                return
+            raise EmulatorError(f"未能核对首页「{target}」按钮")
+        if target != "首页" or not any(t in text for t in ("剩余", "限购", "可兑换", "售罄")):
+            raise EmulatorError("页面与预期不符，停止自动导航")
     if _is_home_screen(text):
         if target == "首页":
             return
@@ -248,6 +328,7 @@ def run_handsfree_game_collection(
     collect_activity_shop: bool = True,
     return_home: bool = True,
     shop_pages: int = 3,
+    prepared: _Navigation | None = None,
 ) -> NavigationCollectResult:
     """Autonomously navigate Store/Certs -> Terminal -> Event Shop and OCR-collect all data."""
     steps: list[dict[str, str]] = []
@@ -257,6 +338,7 @@ def run_handsfree_game_collection(
     terminal_data: dict[str, Any] = {}
     shop_result: dict[str, Any] = {"ok": False, "source": "skipped", "message": "未扫描", "items": []}
     ops_patch: dict[str, Any] = {}
+    lmd = None
 
     try:
         stop.check()
@@ -264,7 +346,9 @@ def run_handsfree_game_collection(
             return NavigationCollectResult(ok=False, message="只读或演示模式下禁止游戏内导航")
         if not account.emulator.adb_endpoint or not account.autopilot.expected_uid:
             raise EmulatorError("尚未绑定设备和 UID")
-        adapter = create_emulator_adapter(account.emulator)
+        if prepared and (prepared.account is not account or prepared.stop is not stop or not prepared.identified):
+            raise EmulatorError("首次同步的设备核验已失效")
+        adapter = prepared.adapter if prepared else create_emulator_adapter(account.emulator)
         if adapter is None:
             return NavigationCollectResult(ok=False, message="未配置模拟器，跳过游戏内导航采集")
         adapter.stop_signal = stop
@@ -276,28 +360,45 @@ def run_handsfree_game_collection(
                 ok=False,
                 message=f"模拟器 ADB 未连接（{account.emulator.adb_endpoint}）",
             )
-        nav = _Navigation(adapter, stop, account, app_cfg)
+        nav = prepared or _Navigation(adapter, stop, account, app_cfg, reader=reader_for(account.maa_dir))
+        if prepared:
+            _leave_depot(nav)
+            steps.append({"step": "maa_return", "status": "ok", "detail": "MAA 已退出，首页 UID 复核通过"})
 
         # 1. Store -> Cert Store (绿票/黄票 & 绿票一二层状态)
         if collect_certs:
             _open_nav_and_goto(nav, "采购中心")
             store_img, store_lines, _ = nav.observe()
-            nav.tap(_button(store_img, store_lines, "凭证交易所", "凭证交易"), 2.6)
+            if nav.reader:
+                if not Screen(nav.reader, store_img).store():
+                    raise EmulatorError("未能核对商店标签")
+                nav.stable_tap(store_img, 495, 64)
+            else:
+                nav.tap(_button(store_img, store_lines, "凭证交易所", "凭证交易"), 2.6)
             cert_at = datetime.now(UTC)
             cert_img, _, cert_text = nav.observe()
-            if not any(t in cert_text for t in ("资质凭证", "信物兑换凭证", "库存更新")):
-                raise EmulatorError("未核实凭证交易所页面")
-            certs_data = parse_cert_store_screen(cert_img)
+            if nav.reader:
+                certs_data = Screen(nav.reader, cert_img).certs()
+                if not certs_data:
+                    raise EmulatorError("未能核实凭证交易所与顶部余额")
+                for tier, done in (("第二", False), ("第三", True)):
+                    if f"解锁{tier}阶段" in cert_text:
+                        certs_data.update(green_shop_tier1_cleared=done, green_shop_tier2_cleared=False)
+            else:
+                if not any(t in cert_text for t in ("资质凭证", "信物兑换凭证", "库存更新")):
+                    raise EmulatorError("未核实凭证交易所页面")
+                certs_data = parse_cert_store_screen(cert_img)
             stop.check()
-            for k in ("green_certs", "yellow_certs", "green_shop_tier1_cleared", "green_shop_tier2_cleared"):
+            for k in ("green_certs", "yellow_certs", "red_certs", "green_shop_tier1_cleared", "green_shop_tier2_cleared"):
                 if k in certs_data:
                     ops_patch[k] = certs_data[k]
             steps.append(
                 {
                     "step": "nav_cert_store",
-                    "status": "ok" if certs_data else "warn",
+                    "status": "ok" if {"green_certs", "yellow_certs", "red_certs"} <= certs_data.keys() else "warn",
                     "detail": (
                         f"绿票={certs_data.get('green_certs', '?')} · 黄票={certs_data.get('yellow_certs', '?')}"
+                        + f" · 红票={certs_data.get('red_certs', '?')}"
                         + (
                             f" · 一层已搬空={certs_data['green_shop_tier1_cleared']}"
                             if "green_shop_tier1_cleared" in certs_data
@@ -314,9 +415,21 @@ def run_handsfree_game_collection(
             _open_nav_and_goto(nav, "终端")
             terminal_at = datetime.now(UTC)
             term_img, term_lines, term_text = nav.observe()
-            if not any(t in term_text for t in ("常规行动", "剿灭", "活动已开放", "保全任务", "/1800")):
-                raise EmulatorError("未核实终端页面")
-            terminal_data = parse_terminal_screen(term_img)
+            if nav.reader:
+                terminal = Screen(nav.reader, term_img)
+                if not terminal.terminal():
+                    raise EmulatorError("未核实终端页面")
+                terminal_data = terminal.weekly()
+                banner = terminal.text((60, 310, 217, 351))
+                if match := re.fullmatch(r"[<《]([^<>《》]{2,16})[>》]活动已开放", banner):
+                    terminal_data["event_name"] = match[1]
+                if not account.autopilot.activity_shop_name:
+                    collect_activity_shop = False
+                    steps.append({"step": "nav_activity_shop", "status": "skip", "detail": "未指定活动商店名称，仅记录活动入口"})
+            else:
+                if not any(t in term_text for t in ("常规行动", "剿灭", "活动已开放", "保全任务", "合成玉", "/1800")):
+                    raise EmulatorError("未核实终端页面")
+                terminal_data = parse_terminal_screen(term_img)
             stop.check()
             if "annihilation_orundum" in terminal_data:
                 ops_patch["annihilation_orundum"] = terminal_data["annihilation_orundum"]
@@ -327,9 +440,9 @@ def run_handsfree_game_collection(
             steps.append(
                 {
                     "step": "nav_terminal",
-                    "status": "ok" if terminal_data else "warn",
+                    "status": "ok" if "annihilation_orundum" in terminal_data else "warn",
                     "detail": (
-                        f"剿灭={terminal_data.get('annihilation_orundum', '?')}/1800"
+                        f"剿灭={terminal_data.get('annihilation_orundum', '?')}/{terminal_data.get('annihilation_limit', '?')}"
                         + (f" · 活动={terminal_data['event_name']}" if terminal_data.get("event_name") else "")
                     )
                     if terminal_data
@@ -399,7 +512,13 @@ def run_handsfree_game_collection(
         # 4. Return to Home screen cleanly
         if return_home:
             _open_nav_and_goto(nav, "首页")
-            if not _is_home_screen(nav.observe()[2]):
+            final, _, labels = nav.observe()
+            if nav.reader:
+                verified = _verified_home(nav)
+                lmd = Screen(nav.reader, final).lmd()
+                if lmd != Screen(nav.reader, verified).lmd():
+                    lmd = None
+            elif not _is_home_screen(labels):
                 raise EmulatorError("未能核实已返回首页")
             steps.append({"step": "return_home", "status": "ok", "detail": "已返回游戏主界面"})
         stop.check()
@@ -423,9 +542,11 @@ def run_handsfree_game_collection(
         raw_store = _load_raw_store(data_dir)
         state = AccountOperationsState.model_validate(raw_store.get(account.id) or {})
         if "green_certs" in ops_patch:
-            state.certs.green_certs = int(ops_patch["green_certs"])
+            state.certs.observe("green_certs", int(ops_patch["green_certs"]))
         if "yellow_certs" in ops_patch:
-            state.certs.yellow_certs = int(ops_patch["yellow_certs"])
+            state.certs.observe("yellow_certs", int(ops_patch["yellow_certs"]))
+        if "red_certs" in ops_patch:
+            state.certs.observe("red_certs", int(ops_patch["red_certs"]))
         if "green_shop_tier1_cleared" in ops_patch or "green_shop_tier2_cleared" in ops_patch:
             state.certs.current_month(cert_at)
         if "green_shop_tier1_cleared" in ops_patch:
@@ -433,7 +554,7 @@ def run_handsfree_game_collection(
         if "green_shop_tier2_cleared" in ops_patch:
             state.certs.green_tier2_done = bool(ops_patch["green_shop_tier2_cleared"])
         if "annihilation_orundum" in ops_patch:
-            state.weekly.observe(int(ops_patch["annihilation_orundum"]), terminal_at, "OCR")
+            state.weekly.observe(int(ops_patch["annihilation_orundum"]), terminal_at, "OCR", terminal_data.get("annihilation_limit", 1800))
         if "sss_completed" in ops_patch:
             state.weekly.sss_completed = bool(ops_patch["sss_completed"])
         if ops_patch.get("event_name") and not state.event.active_event:
@@ -443,6 +564,7 @@ def run_handsfree_game_collection(
     return NavigationCollectResult(
         ok=True,
         message="游戏内全自动无人值守 OCR 采集完成",
+        lmd=lmd,
         certs=certs_data,
         terminal=terminal_data,
         activity_shop=shop_result,

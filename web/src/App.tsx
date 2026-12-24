@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AutopilotPanel from './components/AutopilotPanel'
 import Appearance from './components/Appearance'
+import Updates from './components/Updates'
 import BriefingPanel from './components/BriefingPanel'
 import Notebook from './components/Notebook'
 import { AccountHandover, Assistance } from './components/Handover'
@@ -180,6 +181,7 @@ export default function App() {
           {demo && <span className="badge badge-demo">{health?.forced_demo ? '独立演示模式' : '样例数据'}</span>}
           {health?.read_only_mode && <span className="badge badge-safe">只读安全模式</span>}
           {health?.emergency_stop && <span className="tag tag-error">已急停</span>}
+          {health && !health.demo_mode && !health.forced_demo && <Updates />}
           <Appearance />
           <button className="btn t-toggle" onClick={() => setCompact(!compact)}>{compact ? '侧栏导航' : '横向导航'}</button>
           <button className="btn" disabled={!canConfigure} onClick={() => setSettingsOpen(true)}>
@@ -326,6 +328,7 @@ export default function App() {
                         <span>{acc.depot.present ? '没有已记录的核心资源' : '库存未知'}</span>
                       )}
                     </div>
+                    {acc.depot.lmd_verified_at && <span className="muted-small">龙门币已按游戏首页核对</span>}
                     <ExportSource data={acc.depot} demo={demo} />
                   </div>
                   <div className="metric-box">

@@ -124,6 +124,38 @@ def test_scarce_roster_does_not_force_unsafe_shifts(sample):
     assert r["saved_path"] is None and r["recommended_tasks"] == []
 
 
+def test_two_shifts_rotate_beds_before_reusing_them(sample):
+    box, snap, doc = sample
+    names = list(box)
+    doc["plans"].pop()
+    for plan in doc["plans"]:
+        plan["duration"] = 720
+    # Five need beds initially, a sixth will come off a twelve-hour shift.
+    snap["tired"] = [names[n] for n in (0, 1, 12, 13, 14)]
+    result = adjust(sample, 480)
+    checks = result["adjustment"]["checks"]
+    assert all(not c["unplaced"] for c in checks)
+    assert set(snap["tired"]) <= set(checks[0]["resting"])
+    assert names[2] in checks[1]["resting"]
+    for plan in result["schedule"]["plans"]:
+        rooms = plan["rooms"]
+        assert not plan["drones"]["enable"]
+        assert len(rooms["dormitory"][0]["operators"]) == 5
+        for kind, group in rooms.items():
+            if kind != "dormitory":
+                assert not any(set(r["operators"]) & set(snap["tired"]) for r in group)
+
+
+def test_actual_bed_shortage_is_visible_and_rotates(sample):
+    box, snap, _ = sample
+    snap["tired"] = list(box)[10:16]
+    result = adjust(sample, 480)
+    assert result["adjustment"]["checks"][0]["unplaced"]
+    assert any("床位不足" in issue for issue in result["review"]["issues"])
+    assert set(snap["tired"]) <= {name for check in result["adjustment"]["checks"]
+                                  for name in check["resting"]}
+
+
 def test_adjust_endpoint_is_loopback_scoped_and_fresh(sample, tmp_path, monkeypatch):
     import server.app as api
 

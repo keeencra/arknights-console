@@ -15,6 +15,7 @@ from typing import Any
 from core.automation.ledger import game_label, identity
 from core.config import AccountConfig
 from core.planners.monthly_card import game_date
+from core.services.periods import weekly_ratio
 
 STAGE = re.compile(r"(?<![A-Z0-9-])([A-Z0-9]{1,10}-(?:EX-|S-)?[0-9]{1,3})(?![A-Z0-9#-])")
 MISSION = re.compile(r"(?:通关|(?:以)?(?:三星|3星)(?:评价)?完成|完成关卡)")
@@ -85,8 +86,9 @@ def recognize(raw: list[dict], *, detail: str | None = None) -> dict[str, Any]:
             obtained.add(int(count))
         if len(totals) == len(obtained) == 1 and 0 <= min(obtained) <= min(totals) and min(totals):
             result["medals"] = {"obtained": min(obtained), "total": min(totals)}
-    if "剿灭" in text and (amount := _ratio(lines, 1800)) is not None:
-        result["annihilation"] = amount
+    if "剿灭" in text and (pair := weekly_ratio(text)) is not None:
+        amount, cap = pair
+        result["annihilation"] = amount if cap == 1800 else {"amount": amount, "limit": cap}
     if "保全派驻" in text or "全权委托" in text:
         strip, device = _ratio(lines, 60), _ratio(lines, 24)
         if strip is not None and device is not None:

@@ -49,6 +49,7 @@ export interface AccountOverview {
     six_stars: SixStar[]
   }
   depot: ExportInfo & {
+    lmd_verified_at?: string | null
     kinds: number
     currency: DepotItem[]
     materials: DepotItem[]
@@ -166,6 +167,7 @@ export interface AccountOperationsState {
     period?: string
   }
   weekly: {
+    annihilation_limit?: number
     annihilation_orundum: number
     sss_completed: boolean
     rogue_note: string

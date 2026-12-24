@@ -310,7 +310,7 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
           <div className="metric-box">
             <span className="label">剿灭 · 每周一 04:00（北京）</span>
             <strong>
-              {demo || current.state.weekly.annihilation_at ? current.state.weekly.annihilation_orundum + ' / 1800 玉' : '本周待核实'}
+              {demo || current.state.weekly.annihilation_at ? current.state.weekly.annihilation_orundum + ' / ' + (current.state.weekly.annihilation_limit ?? 1800) + ' 玉' : '本周待核实'}
             </strong>
             <ResetTime until={current.state.weekly.week_until} />
             {current.state.weekly.annihilation_at && <p className="muted-small">{current.state.weekly.annihilation_source} · {formatTime(current.state.weekly.annihilation_at)}</p>}
@@ -335,15 +335,15 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
                   className="input"
                   type="number"
                   min={0}
-                  max={1800}
-                  placeholder="0 ~ 1800"
+                  max={opsDraft.weekly.annihilation_limit ?? 1800}
+                  placeholder={'0 ~ ' + (opsDraft.weekly.annihilation_limit ?? 1800)}
                   value={opsDraft.weekly.annihilation_note ?? ''}
                   onChange={(e) =>
                     setOpsDraft({
                       ...opsDraft,
                       weekly: {
                         ...opsDraft.weekly,
-                        annihilation_note: e.target.value === '' ? null : Math.min(1800, Math.max(0, Number(e.target.value) || 0)),
+                        annihilation_note: e.target.value === '' ? null : Math.min(opsDraft.weekly.annihilation_limit ?? 1800, Math.max(0, Number(e.target.value) || 0)),
                       },
                     })
                   }

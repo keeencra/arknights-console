@@ -49,22 +49,20 @@ def ocr_number_roi(
     bg.paste(inv, (60, 40))
     lines = run_windows_ocr(bg.convert("RGB"))
     joined = "".join(_compact(str(ln.get("text", ""))) for ln in lines)
-    m = re.search(r"\d+", joined)
-    return int(m.group(0)) if m else None
+    return int(joined) if re.fullmatch(r"0|[1-9][0-9]{0,8}", joined) else None
 
 
 def parse_cert_store_screen(image: Image.Image) -> dict[str, Any]:
     """Parse green/yellow cert balances and green shop tier1/tier2 progress from Cert Store screen."""
     found: dict[str, Any] = {}
-    green = ocr_number_roi(image, (0.512, 0.022, 0.575, 0.085))
-    yellow = ocr_number_roi(image, (0.620, 0.022, 0.675, 0.085))
-    if green is not None:
-        found["green_certs"] = green
-    if yellow is not None:
-        found["yellow_certs"] = yellow
-
     lines = run_windows_ocr(image)
     joined = "".join(_compact(str(ln.get("text", ""))) for ln in lines)
+    if "资质凭证" not in joined or not any(t in joined for t in ("凭证交易所", "信物兑换凭证", "库存更新")):
+        return {}
+    for key, start, end in (("green", 394, 447), ("yellow", 484, 527), ("red", 645, 694)):
+        value = ocr_number_roi(image, (start / 768, 13 / 432, end / 768, 35 / 432))
+        if value is not None:
+            found[key + "_certs"] = value
     if "距解锁第三阶段" in joined or "解锁第三阶段" in joined:
         found["green_shop_tier1_cleared"] = True
         found["green_shop_tier2_cleared"] = False
@@ -79,8 +77,8 @@ def parse_terminal_screen(image: Image.Image) -> dict[str, Any]:
     lines = run_windows_ocr(image)
     joined = "\n".join(_compact(str(ln.get("text", ""))) for ln in lines)
     found: dict[str, Any] = {}
-    if (m := re.search(r"(?<!\d)(\d{1,4})/1800(?!\d)", joined)) and int(m[1]) <= 1800:
-        found["annihilation_orundum"] = int(m[1])
+    if pair := periods.weekly_ratio(joined):
+        found["annihilation_orundum"], found["annihilation_limit"] = pair
     if m := re.search(r"[<《]([^<>《》]{2,16})[>》]活动已开放", joined):
         found["event_name"] = m.group(1)
     return found
@@ -161,9 +159,8 @@ def parse_certs_and_weekly_from_ocr(lines: list[dict[str, Any]]) -> dict[str, An
     full_text = "\n".join(_compact(str(ln.get("text", ""))) for ln in lines)
     found: dict[str, Any] = {}
 
-    # Match annihilation progress like "1800/1800" or "1200/1800"
-    if (m := re.search(r"(?<!\d)(\d{1,4})/1800(?!\d)", full_text)) and int(m[1]) <= 1800:
-        found["annihilation_orundum"] = int(m[1])
+    if any(t in full_text for t in ("剿灭", "合成玉")) and (pair := periods.weekly_ratio(full_text)):
+        found["annihilation_orundum"], found["annihilation_limit"] = pair
 
     # Match labeled cert numbers if visible in store header
     for key, pat in (
@@ -171,8 +168,9 @@ def parse_certs_and_weekly_from_ocr(lines: list[dict[str, Any]]) -> dict[str, An
         ("green_certs", r"资质凭证[^\d]{0,6}(\d+)"),
         ("red_certs", r"采购凭证[^\d]{0,6}(\d+)"),
     ):
-        if m := re.search(pat, full_text):
-            found[key] = int(m.group(1))
+        values = {int(m[1]) for line in full_text.splitlines() if (m := re.fullmatch(pat, line))}
+        if len(values) == 1:
+            found[key] = values.pop()
 
     return found
 

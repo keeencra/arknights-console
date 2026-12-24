@@ -277,6 +277,18 @@ def run_maa_wakeup_and_update(
             if account.maa_profile not in raw_data.get("Configurations", {}):
                 return result(False, "找不到指定的 MAA 配置，已取消同步")
             raw_data["Current"] = account.maa_profile
+        profile = raw_data.get("Configurations", {}).get(raw_data.get("Current") or "Default", {})
+        if account.emulator.type != "none":
+            gui = profile.get("Gui", {})
+            connection = gui.get("ConnectSettings", {})
+            if (not account.emulator.adb_endpoint
+                    or connection.get("Address") != account.emulator.adb_endpoint
+                    or connection.get("AutoDetect") or connection.get("AlwaysAutoDetect")):
+                return result(False, "MAA 地址与本号不一致或仍开启自动探测，请先核对独立设备。")
+            client = gui.get("RuntimeSettings", {}).get("ClientType")
+            expected = {"official": "Official", "bilibili": "Bilibili"}.get(account.server)
+            if expected and client != expected:
+                return result(False, "MAA 客户端区服与绑定账号不一致，已停止。")
         patched = _build_wakeup_and_sync_config(raw_data)
         payload = json.dumps(patched, ensure_ascii=False, indent=2).encode("utf-8")
         stop.check()

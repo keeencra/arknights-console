@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -10,7 +11,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel
+
 from core.services.items import item_of
+from core.services.local_files import checked_path, save_model
 
 MAX_JSON_BYTES = 8 * 1024 * 1024
 RARITIES = (6, 5, 4, 3, 2, 1)
@@ -130,8 +134,63 @@ def _depot_counts(data: dict[str, Any]) -> dict[str, int | float]:
     return counts
 
 
+class LobbyBalance(BaseModel):
+    account: str
+    export_digest: str
+    observed_at: datetime
+    value: int
+
+
+def _matches_depot(value, prior):
+    # Warehouse abbreviates large values in units of 0.1 万.
+    return type(value) is int and type(prior) is int and 0 <= value <= 999_999_999 and (
+        value == prior or (prior >= 10_000 and prior % 1000 == 0 and abs(value - prior) < 1000)
+    )
+
+
+def save_lobby_balance(folder, account_id, value, started):
+    """Attach a verified balance to exactly one fresh export. Leave MAA files untouched."""
+    try:
+        path = checked_path(folder, "latest_DepotData.json")
+        text, updated = _read_source(path)
+        payload = json.loads(text)
+        if not isinstance(payload, dict) or payload.get("done") is not True:
+            return False
+        if not isinstance(payload.get("data"), dict) or not _sync_time(payload.get("syncTime")):
+            return False
+        now = datetime.now(UTC)
+        if not started <= datetime.fromisoformat(updated) <= now:
+            return False
+        if not _matches_depot(value, payload["data"].get("4001")):
+            return False
+        save_model(checked_path(folder, "lobby-balance.json"), LobbyBalance(
+            account=account_id, export_digest=hashlib.sha256(text.encode()).hexdigest(),
+            observed_at=now, value=value,
+        ))
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _balance(folder, account_id, text, prior):
+    try:
+        path = checked_path(folder, "lobby-balance.json")
+        if path.is_file() and path.stat().st_size < 4096:
+            rec = LobbyBalance.model_validate_json(path.read_bytes(), strict=True)
+            if (rec.account == account_id and rec.export_digest == hashlib.sha256(text.encode()).hexdigest()
+                    and _matches_depot(rec.value, prior)):
+                return rec
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def read_depot_file(path: Path) -> tuple[dict[str, int | float], str, str | None]:
     text, updated_at = _read_source(path)
+    return _depot_record(text, updated_at)
+
+
+def _depot_record(text, updated_at):
     data = json.loads(text)
     if not isinstance(data, dict) or not isinstance(data.get("data"), dict):
         raise TypeError("缺少有效的仓库数据")
@@ -286,7 +345,11 @@ def read_account_snapshot(
     depot_file = account_dir / "latest_DepotData.json"
     if depot_file.exists():
         try:
-            counts, updated_at, synced_at = read_depot_file(depot_file)
+            text, updated_at = _read_source(depot_file)
+            counts, updated_at, synced_at = _depot_record(text, updated_at)
+            balance = _balance(account_dir, account_id, text, counts.get("4001"))
+            if balance:
+                counts["4001"] = balance.value
             view["files"]["depot"] = True
             view["depot_counts"] = counts
             view["depot"] = {
@@ -294,6 +357,7 @@ def read_account_snapshot(
                 "source": "maa_export",
                 "updated_at": updated_at,
                 "synced_at": synced_at,
+                "lmd_verified_at": balance.observed_at.isoformat() if balance else None,
                 **_summarize_counts(counts),
             }
         except (OSError, ValueError, TypeError, OverflowError) as exc:
