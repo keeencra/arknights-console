@@ -265,7 +265,7 @@ class BackgroundCollector:
     def trigger_async(self, get_state: Any, *, trigger: str = "bootstrap") -> None:
         def _job() -> None:
             with self._lock:
-                if self._running:
+                if self._running or self._stop.is_set():
                     return
                 self._running = True
             try:
@@ -290,6 +290,13 @@ class BackgroundCollector:
 
         self._thread = threading.Thread(target=_loop, daemon=True)
         self._thread.start()
+
+    def pause_if_idle(self) -> bool:
+        with self._lock:
+            if self._running:
+                return False
+            self._stop.set()
+            return True
 
     def stop(self) -> None:
         self._stop.set()

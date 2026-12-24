@@ -6,6 +6,7 @@ import threading
 import time
 from http.client import HTTPException
 from pathlib import Path
+from typing import Literal
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from pydantic import BaseModel, Field
@@ -23,6 +24,8 @@ _lock = threading.Lock()
 
 class ReleaseState(BaseModel):
     automatic: bool = True
+    mode: Literal["automatic", "confirm", "check"] = "automatic"
+    signed: bool = False
     attempted: int = 0
     checked: int = 0
     latest: str | None = Field(default=None, pattern=f"^{VERSION}$")
@@ -74,7 +77,8 @@ def _parse(doc):
         and a["size"] > 0
         and isinstance(a.get("name"), str)
     }
-    return version, doc["tag_name"].startswith("v") and {name, name + ".sha256"} <= names
+    complete = doc["tag_name"].startswith("v") and {name, name + ".sha256"} <= names
+    return version, complete, complete and name + ".sig" in names
 
 
 def _status(state):
@@ -91,6 +95,8 @@ def _status(state):
     )
     return {
         "current": current,
+        "mode": state.mode,
+        "signed": state.signed,
         "latest": latest,
         "available": newer,
         "automatic": state.automatic,
@@ -112,8 +118,11 @@ def check_updates(root: Path, action: str):
                 raise ValueError("Invalid update preferences")
             state = ReleaseState.model_validate_json(path.read_bytes(), strict=True)
         now = int(time.time())
-        if action in ("enable", "disable"):
-            state.automatic = action == "enable"
+        if action in ("enable", "disable", "automatic", "confirm", "check"):
+            if action in ("enable", "disable"):
+                state.automatic = action == "enable"
+            else:
+                state.mode = action
             save_model(path, state)
         if action == "manual" or (
             action == "auto" and state.automatic and not 0 <= now - state.attempted < DAY
@@ -122,7 +131,7 @@ def check_updates(root: Path, action: str):
             state.failed = True
             save_model(path, state)
             try:
-                state.latest, state.package = _parse(_fetch())
+                state.latest, state.package, state.signed = _parse(_fetch())
             except (OSError, ValueError, TypeError, HTTPException, RecursionError):
                 return _status(state)
             state.checked = now

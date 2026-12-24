@@ -36,6 +36,9 @@ def publish(archive: Path, expected: str) -> Path:
         if digest(package) != expected:
             raise ValueError("Archive changed during copy")
         package.with_suffix(".zip.sha256").write_text(f"{expected}  {package.name}\n", "ascii")
+        signature = archive.with_suffix(".zip.sig")
+        if signature.is_file():
+            shutil.copyfile(signature, package.with_suffix(".zip.sig"))
         client = stage / "client"
         with zipfile.ZipFile(package) as z:
             for name in z.namelist():

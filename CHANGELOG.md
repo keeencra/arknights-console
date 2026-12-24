@@ -1,5 +1,30 @@
 # 更新记录
 
+## [v0.1.2](https://github.com/keeencra/arknights-console/releases/tag/v0.1.2) · 2026-12-24
+
+[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/8a32daccc2ed)
+
+**v0.1.1 用户需要手动升级一次。** 请导出各账号手记并退出旧后台，备份 `config.json` 和实际数据目录。校验 ZIP 后解压到新目录，迁移配置和档案，再双击新版 `start.bat`。自定义绝对数据路径请沿用原路径。[首次升级分步教程](https://github.com/keeencra/arknights-console/blob/v0.1.2/docs/USER_GUIDE.md#从旧版首次升级)
+
+### 三种更新模式
+
+| 更新方式 | 发现更高的正式版后 | 何时重启 |
+| --- | --- | --- |
+| **全自动更新（默认）** | 自动下载并核对 SHA-256 和发行签名 | 等待同步、扫码和后台采集结束，备份档案后安装并重启 |
+| **确认后更新** | 自动下载并完成同样的校验 | 你点击「安装 v… 并重启」并确认版本后，待任务结束再备份、安装和重启 |
+| **仅检查更新** | 显示版本、更新说明和可用的下载链接 | 由你手动下载、校验和安装，客户端不会自行重启 |
+
+在顶部「版本更新」切换方式。默认每 24 小时至多自动查询一次 GitHub 正式版。迁移时保留已关闭自动检查的设置。取消「每天自动检查正式版」后，手动检查只查询版本。
+
+### 档案与回退
+
+- 更新前备份配置和档案。新版独立安装，保留原账号数据及本机加密授权，仍从原来的 `start.bat` 启动。授权过期需重新登录。
+- 缺少签名、下载中断或校验失败时继续使用当前版本。新版试启动失败会自动回退。检查磁盘和目录权限后可手动重试。
+- Windows 10 / 11 x64，无需 AI 服务。MAA 仍需[单独下载](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases)，客户端更新不会改动 MAA、模拟器或游戏。
+- 通过 508 项自动化测试、43 项便携版检查和 6 个隔离升级场景。使用真实 v0.1.1 验证手动迁移，使用本地测试发布源验证自动升级及回退。
+
+**ZIP 的 SHA-256**　`ef7ebd17b28bef579223f0286fd13f543347ea2297367a16d467aa072d41fa9e`
+
 ## [v0.1.1](https://github.com/keeencra/arknights-console/releases/tag/v0.1.1) · 2026-12-24
 
 [Windows x64 客户端](https://github.com/keeencra/arknights-console/releases/download/v0.1.1/arknights-console-v0.1.1-local-windows-x64.zip) · [SHA-256 文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.1/arknights-console-v0.1.1-local-windows-x64.zip.sha256) · [夸克网盘](https://pan.quark.cn/s/b3c12b06b63f) · [使用教程](https://github.com/keeencra/arknights-console/blob/v0.1.1/docs/USER_GUIDE.md)

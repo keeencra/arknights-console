@@ -20,6 +20,8 @@ import uvicorn
 from core.adapters.scheduler_win import COLLECTION_SKIPPED, validate_managed_prefix
 from core.config import AppConfig, load_config, resolve_config_path
 from core.services.collector import run_auto_collect
+from core.services.update_worker import UpdateWorker
+from server import upgrade
 from server.app import create_app
 
 DEMO_PORT = 8766
@@ -104,6 +106,15 @@ def _setup_silent_streams(log_file: Path | None) -> None:
 
 def main() -> None:
     multiprocessing.freeze_support()
+    # A failed handoff returns here after closing its sockets and releasing the gate.
+    retry_port = None
+    for attempt in range(3):
+        retry_port = _run(retry_port, redirect=attempt < 2)
+        if retry_port is None:
+            return
+
+
+def _run(retry_port: int | None = None, *, redirect: bool = True) -> int | None:
     release = bool(getattr(sys, "frozen", False))
     parser = argparse.ArgumentParser(description="Start Arknights Console local server.")
     parser.add_argument(
@@ -182,10 +193,25 @@ def main() -> None:
         if not loopback:
             parser.error("--demo requires a loopback host")
     port = args.port if args.port is not None else (DEMO_PORT if args.demo else cfg.server.port)
+    if retry_port is not None:
+        port = retry_port
     open_browser = not args.no_browser and cfg.server.open_browser
     owner = _instance_file(config_path) if config_path else nullcontext()
+    portable = release and config_path is not None and not args.demo
+    token = os.environ.pop(upgrade.TRIAL, "") if portable else ""
+    gate = config_path.with_name(config_path.name + ".upgrade") if portable else None
     with owner as stream:
-        if stream is not None and not _claim_instance(stream, open_browser):
+        if gate and not token:
+            with _instance_file(gate) as start_gate:
+                if not _claim_instance(start_gate, False) or not _claim_instance(stream, open_browser):
+                    return
+                preferred = upgrade.preferred(config_path) if redirect else None
+                if preferred:
+                    stream.close()
+                    if upgrade.switch(config_path, preferred, host, port, open_browser, install=False):
+                        return
+                    return port
+        elif stream is not None and not _claim_instance(stream, open_browser and not token):
             return
         if silent:
             _setup_silent_streams(data_dir / "logs" / "server.log" if data_dir else None)
@@ -200,9 +226,30 @@ def main() -> None:
                 start_background_collector=not args.demo,
             )
 
+            probe = None
+            target = None
+            if portable:
+                try:
+                    app.state.updater = UpdateWorker(config_path)
+                except (ValueError, OSError):
+                    app.state.updater = None
+                if token:
+                    app.state.probation = True
+                    probe = upgrade.Probation(token, config_path, host, port)
+
             # Uvicorn first calls this after startup and while the socket is still ours.
             async def notify() -> None:
-                nonlocal open_browser
+                nonlocal open_browser, probe, target
+                if probe:
+                    if not probe.approved():
+                        return
+                    app.state.activate()
+                    probe = None
+                if portable and app.state.updater and not app.state.config.demo_mode:
+                    target = app.state.updater.take(app.state.data_dir, app.state.quiesce)
+                    if target:
+                        server.should_exit = True
+                        return
                 requested = stream is not None and _take_browser_request(stream)
                 if open_browser or requested:
                     open_browser = False
@@ -219,7 +266,15 @@ def main() -> None:
                 callback_notify=notify,
                 timeout_notify=1,
             )
-            uvicorn.Server(config).run(sockets=[listener])
+            server = uvicorn.Server(config)
+            server.run(sockets=[listener])
+        if target and gate:
+            with _instance_file(gate) as handoff:
+                if not _claim_instance(handoff, False):
+                    return port
+                stream.close()
+                if not upgrade.switch(config_path, target, host, port, False, install=True):
+                    return port
 
 
 if __name__ == "__main__":

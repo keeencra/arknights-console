@@ -3,9 +3,10 @@
   Build a standalone Windows portable zip package (no Python/Node required for end users).
 #>
 param(
-  [string]$Version = "0.1.1-local",
+  [string]$Version = "0.1.2-local",
   [string]$PythonExe = "",
   [string]$NodeLicense = "",
+  [string]$SigningKey = "",
   [switch]$PreparedPython
 )
 
@@ -35,9 +36,9 @@ Pop-Location
 
 Write-Host "==> 2. Installing PyInstaller and base OCR runtime..."
 if ($PreparedPython) {
-  & $PythonExe -c "import PyInstaller, numpy, onnxruntime"
+  & $PythonExe -c "import PyInstaller, numpy, onnxruntime, cryptography"
 } else {
-  & $PythonExe -m pip install pyinstaller "numpy>=1.26,<3" "onnxruntime>=1.20,<2"
+  & $PythonExe -m pip install pyinstaller "numpy>=1.26,<3" "onnxruntime>=1.20,<2" "cryptography>=45,<50"
 }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -104,6 +105,15 @@ $ZipPath = Join-Path $DistDir "arknights-console-v$Version-windows-x64.zip"
 Compress-Archive -Path "$BundleRoot\*" -DestinationPath $ZipPath -Force
 $Hash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 "$Hash  $(Split-Path $ZipPath -Leaf)" | Set-Content -LiteralPath "$ZipPath.sha256" -Encoding ascii
+if (!$SigningKey -and (Test-Path -LiteralPath "$RepoRoot\.release-signing\windows.signing.dpapi")) {
+  $SigningKey = "$RepoRoot\.release-signing\windows.signing.dpapi"
+}
+if ($SigningKey) {
+  & $PythonExe -B (Join-Path $RepoRoot "scripts\sign_release.py") --key $SigningKey $ZipPath
+  if ($LASTEXITCODE) { throw "Signing failed" }
+} else {
+  Write-Warning "Unsigned candidate for local verification only. Not eligible for automatic updates."
+}
 & $PythonExe -B (Join-Path $RepoRoot "scripts\promote_portable.py") $ZipPath --sha256 $Hash
 if ($LASTEXITCODE -ne 0) { throw "Verification failed. Previous launcher preserved." }
 Write-Host "==> Done! Portable package created at: $ZipPath"

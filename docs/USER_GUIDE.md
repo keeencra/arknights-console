@@ -1,27 +1,69 @@
-# 使用教程 · v0.1.1
+# 使用教程 · v0.1.2
 
-[返回首页](../README.md) · [正式版下载](https://github.com/keeencra/arknights-console/releases/tag/v0.1.1) · [版本变化](../CHANGELOG.md)
+[返回首页](../README.md) · [从旧版首次升级](#从旧版首次升级) · [三种更新模式](#检查更新) · [版本变化](../CHANGELOG.md)
 
-从旧版升级前请先看[备份与升级](#备份与升级)。v0.1.0 需要手动下载本次更新。
+**v0.1.1 只能检测和提示更新。** 已有档案的用户请先阅读下方迁移步骤。新用户完成校验后可直接[安装并启动](#首次安装)。
 
 ## 安装与校验
 
-**安装包不含 MAA、模拟器或游戏。** 体验示例、导入现成的干员与仓库文件、制定培养计划都可以直接进行。需要从游戏中采集资料时，请先看下方的[实机准备](#可选实机识别)。
+适用于 Windows 10 / 11 x64。从 [GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.2) 或 [夸克网盘](https://pan.quark.cn/s/8a32daccc2ed) 下载以下三个同名文件，放在同一目录。GitHub 的 `Source code` 是开发用源码，玩家请选择文件名含 `windows-x64` 的 ZIP。
 
-从 [GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.1) 或 [夸克网盘](https://pan.quark.cn/s/b3c12b06b63f) 下载。夸克无需提取码，遇到「文件下载超限」时请用夸克网盘客户端，或改用 GitHub。两处文件的校验方式相同。
+[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/8a32daccc2ed)
 
-适用于 Windows 10 / 11 x64。下载 [客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.1/arknights-console-v0.1.1-local-windows-x64.zip) 和同名的 [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.1/arknights-console-v0.1.1-local-windows-x64.zip.sha256)，放在同一个目录。在该目录打开 PowerShell，运行以下命令。
+- `.zip` 是完整便携客户端。**不含 MAA、模拟器或游戏。** 体验示例和导入已有档案可直接使用，采集游戏数据请另看[实机准备](#可选实机识别)。
+- `.zip.sha256` 记录 ZIP 摘要。请核对本页公布的值，尤其是从网盘下载时。
+- `.zip.sig` 是公开的 Ed25519 发行签名。v0.1.2 起，客户端自动下载时会验证签名和 ZIP 摘要。手动安装时无需双击签名文件。
+
+在下载目录打开 PowerShell，运行以下命令核对文件名和 SHA-256。若有报错，请停止安装并从正式发布页重新下载。
 
 ```powershell
-$zip = 'arknights-console-v0.1.1-local-windows-x64.zip'
-$expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
-if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
-    throw '校验不一致，请重新下载'
+$zip = 'arknights-console-v0.1.2-local-windows-x64.zip'
+$expected = 'ef7ebd17b28bef579223f0286fd13f543347ea2297367a16d467aa072d41fa9e'
+$line = (Get-Content -LiteralPath "$zip.sha256" -Raw -ErrorAction Stop).Trim()
+if ($line -cne "$expected  $zip" -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
+    throw '文件名或 SHA-256 不匹配，请重新下载'
 }
-'校验通过'
+'ZIP 的 SHA-256 校验通过'
 ```
 
-本次正式版的 SHA-256 为 `4d19ab7ba8898920227f62c22a5341333ef0578213f5d3e651a5447d3e2c74b6`。校验失败时先停止，核对版本和下载来源。
+<details>
+<summary>可选步骤 · 手动验证发行签名</summary>
+
+上面的命令仅检查摘要。若电脑已有 Node.js 22，可以在同一目录用以下 PowerShell 命令，按[客户端内置公钥和签名格式](../core/services/update_package.py)核验 ZIP 与 `.sig`。使用客户端无需单独安装 Node.js。
+
+```powershell
+@'
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const name = 'arknights-console-v0.1.2-local-windows-x64.zip'
+const digest = crypto.createHash('sha256').update(fs.readFileSync(name)).digest('hex')
+const key = '97c03f5cc4a317e79f8bbbbcaea465605849b6ef756887c5a36e03e0c3909f0f'
+const der = Buffer.from('302a300506032b6570032100' + key, 'hex')
+const pub = crypto.createPublicKey({ key: der, format: 'der', type: 'spki' })
+const message = Buffer.from(['arknights-console/windows-x64/v1', name, digest, ''].join('\n'))
+if (!crypto.verify(null, message, pub, fs.readFileSync(name + '.sig'))) throw Error('Invalid signature')
+console.log('Signature OK')
+'@ | node
+```
+
+只有显示 `Signature OK` 才表示验签通过。失败时请停止安装，保留旧程序。
+
+</details>
+
+## 从旧版首次升级
+
+从 v0.1.1 或 v0.1.0 到本版需要手动操作一次。请在同一电脑、同一 Windows 用户下完成，保留旧目录直到核对无误。
+
+1. **导出手记并退出旧版。** 等待同步等任务结束。在「目标手记」保存修改，为每个有手记的账号分别「导出手记」。点击右上角「退出后台」，仅关闭浏览器标签页可能让旧程序继续运行。
+2. **备份原档案。** 将原 `config.json` 和完整 `data` 文件夹复制到安全的本地备份目录。有自定义 `data_dir` 时，备份该路径实际指向的文件夹。不要仅依赖界面快照。
+3. **校验并解压。** 按[安装与校验](#安装与校验)核对三份文件，把 ZIP 完整解压到新的可写目录，保留新版 `_internal`。先不要启动，也不要把旧程序覆盖到新目录。
+4. **迁移配置和数据。** 默认安装把旧 `config.json` 和整个 `data` 复制到新版 `start.bat` 所在目录。相对路径以配置文件所在目录为基准，按原相对位置复制数据。若 `data_dir` 是固定绝对路径，沿用该路径，只复制配置，切勿同时运行两个版本。
+5. **启动并核对。** 双击新版 `start.bat`，确认顶部版本为 v0.1.2。逐个检查账号、干员、仓库、培养计划、班表和森空岛关联。若手记未显示，选中对应账号后用「预览恢复」核对，再点「确认恢复本号手记」。过期或已撤销的授权需重新登录。
+6. **选择以后的更新方式。** 打开顶部「版本更新」。默认全自动，若曾关闭「每天自动检查正式版」，请按需重新勾选。以后始终从这份 `start.bat` 启动。
+
+若出现空档案，请先退出新版后台，核对配置文件位置、`data_dir` 和目录层级，避免重新配置覆盖原数据。手动迁移期间发现问题可退出新版，使用保留的旧目录和备份。不要同时启动新旧版本。
+
+## 首次安装
 
 1. 把 ZIP 完整解压到一个新的可写文件夹。保留 `_internal`，不要在压缩包内启动。
 2. 双击 `start-demo.bat` 可体验虚构账号。演示结束后点击「退出演示后台」。
@@ -80,7 +122,7 @@ if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip 
 3. 在「设置向导」填入包含 `MAA.exe` 的目录、对应配置名、ADB 程序路径、该实例的地址、实测分辨率和游戏首页完整 UID。保存后先做「本地自检」。首次使用还没有日志和导出，可能提示缺少 `debug/gui.log`、干员或仓库数据。
 4. 核对游戏首页，关闭公告，确认没有其他程序在操作这台设备。只在本次同步期间关闭「只读安全模式」，到「新手引导」确认启动同步。结束后恢复只读，核对各步骤及导出时间。若 MAA 已生成新文件但后续页面识别失败，先核实账号和时间，再用「导入本地数据」读取，无需重复启动实机操作。
 
-**v0.1.1** 在确认账号和仓库页面后会自动返回首页，识别凭证和本周剿灭进度，再回到首页核对龙门币。没有配置活动商店时会跳过该步骤。只有本次仓库导出与首页读数能互相核对时才使用精确金额，原始导出保留不变。
+自 **v0.1.1** 起，在确认账号和仓库页面后会自动返回首页，识别凭证和本周剿灭进度，再回到首页核对龙门币。没有配置活动商店时会跳过该步骤。只有本次仓库导出与首页读数能互相核对时才使用精确金额，原始导出保留不变。
 
 > **v0.1.0 首次同步提示**
 >
@@ -94,15 +136,25 @@ if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip 
 
 ## 检查更新
 
-正式页面默认每 24 小时至多自动查询一次 GitHub 正式版。点击顶部「版本更新」可以取消「每天自动检查正式版」，也可以用「立即检查」手动查询。演示模式不检查。无法联网时可继续使用本地功能。
+在正式便携版顶部打开「版本更新」，在「更新方式」中选择一项。客户端会记住选择。
 
-发现新版后，可查看更新说明。发布包和校验文件齐全时，会同时显示 Windows x64 下载和 SHA-256 校验入口。按上文的校验步骤将文件名换成对应版本，确认无误后再升级。客户端不会自动下载安装，也不会更新 MAA。
+| 更新方式 | 发现更高的正式版后 | 何时重启 |
+| --- | --- | --- |
+| **全自动更新（默认）** | 自动下载并核对 SHA-256 和发行签名 | 等待同步、扫码和后台采集结束，备份档案后安装并重启 |
+| **确认后更新** | 自动下载并完成同样的校验 | 你点击「安装 v… 并重启」并确认版本后，待任务结束再备份、安装和重启 |
+| **仅检查更新** | 显示版本、更新说明和可用的下载链接 | 由你手动下载、校验和安装，客户端不会自行重启 |
+
+- **每天自动检查正式版** 默认开启。只要客户端后台在运行，每 24 小时至多自动查询一次 GitHub 正式版。关闭该选项会暂停自动下载和安装，此时「立即检查」只查询版本。演示模式不检查更新。
+- **暂时离线** 时仍可使用本地功能。版本查询不上传游戏资料。自动下载只使用 GitHub 正式版，缺少校验文件或签名会暂停安装。MAA、模拟器和游戏由用户单独维护。
+- **等待重启** 时请先保存正在编辑的内容，保持后台运行。若希望自行选择重启时机，请提前选择「确认后更新」。
 
 ## 备份与升级
 
-在「备份与恢复」创建快照并查看差异。提取会写入独立目录，保留原文件。快照不包含平台授权、浏览器手记或游戏进度。手记按浏览器、站点和账号保存，更换端口或设备前请另行导出。
+从 v0.1.2 起，内置更新会把新版程序放在配置文件旁的 `.ark-updates` 目录，在安装前备份配置和档案，保留本机加密授权。最近一次升级前的备份为 `before-update.zip`。不要删除或分享该目录，也不要直接运行其中的程序。请始终双击原来的 `start.bat`。
 
-升级前先退出后台，单独备份 `config.json` 和 `data`。将新版本解压到新目录，保留旧目录。迁移时核对数据目录和每个账号的来源，优先用只读方式检查。不要把个人配置打包分享。
+下载或校验失败时继续使用原版。新版试启动失败时会自动回退，保留原档案。看到「已回退」后，请核对磁盘空间、目录写入权限和网络，再点「立即检查」重试。
+
+界面「备份与恢复」的快照用于对比和提取，提取写入独立目录。快照不含外部授权、浏览器手记或游戏进度。手记按浏览器、站点和账号保存，换端口、浏览器或电脑前请分账号导出。加密授权仅限原电脑的原 Windows 用户使用。
 
 ## 常见问题
 

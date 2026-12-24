@@ -366,6 +366,8 @@ class Skland:
         if len({(x["uid"], x["server"]) for x in targets}) != len(targets):
             raise LinkError("有重复的区服与 UID，请先核对设置。")
         with self.lock, exclusive_run([], data / "private"):
+            if action == "timer" and self.stop.is_set():
+                return {"state": "stopped"}
             if self.get_state:
                 current, folder = self.get_state()
                 active = {scope(row) for row in current.active_accounts()}

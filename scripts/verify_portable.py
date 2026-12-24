@@ -97,6 +97,10 @@ def launch(root: Path, config: Path, *, demo: bool):
         args.append("--demo")
     else:
         args.extend(["--config", str(config)])
+        # The isolated verifier never contacts the release feed.
+        prefs = Path(json.loads(config.read_bytes())["data_dir"]) / "state/client-updates.json"
+        prefs.parent.mkdir(parents=True, exist_ok=True)
+        prefs.write_text('{"automatic":false}', encoding="utf-8")
     env = dict(os.environ, ARK_CONSOLE_CONFIG=str(config), TEMP=str(root), TMP=str(root))
     with subprocess.Popen(
         args, cwd=exe.parent, env=env, creationflags=subprocess.CREATE_NO_WINDOW

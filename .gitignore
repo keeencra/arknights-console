@@ -22,6 +22,9 @@ server/static/*
 
 # Local user data & secrets (NEVER commit personal data)
 /.client-test/
+/.release-signing/
+.ark-updates/
+*.signing.dpapi
 /start-test-*.bat
 /AGENTS.override.md
 /output/

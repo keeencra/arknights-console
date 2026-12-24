@@ -164,13 +164,26 @@ def create_app(
     collector = BackgroundCollector(interval_sec=3600)
     sky = skland.Skland()
 
+    def activate():
+        if start_background_collector and not app.state.config.demo_mode:
+            sky.start(lambda: (app.state.config, app.state.data_dir))
+            if app.state.config.active_accounts():
+                collector.start_loop(lambda: (app.state.config, app.state.data_dir))
+        if app.state.updater:
+            app.state.updater.start(
+                lambda: None if app.state.config.demo_mode else app.state.data_dir
+            )
+        app.state.probation = False
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
-            if start_background_collector and not cfg.demo_mode:
-                sky.start(lambda: (app.state.config, app.state.data_dir))
+            if not app.state.probation:
+                activate()
             yield
         finally:
+            if app.state.updater:
+                app.state.updater.stop()
             sky.stop.set()
             if app.state.base_day:
                 app.state.base_day.stop.set()
@@ -215,6 +228,24 @@ def create_app(
     app.state.autopilot_mgr = autopilot_mgr
     app.state.collector = collector
     app.state.scheduler_preview = None
+    app.state.updater = None
+    app.state.probation = False
+    app.state.draining = False
+    app.state.activate = activate
+    app.state.inflight = 0
+
+    @app.middleware("http")
+    async def update_barrier(request: Request, call_next):
+        if app.state.draining or (
+            app.state.probation
+            and (request.method != "GET" or request.url.path not in {"/api/health", "/"})
+        ):
+            return Response(status_code=503, headers={"Retry-After": "2"})
+        app.state.inflight += 1
+        try:
+            return await call_next(request)
+        finally:
+            app.state.inflight -= 1
 
     # Do not allow a second request to take over a device, change the target
     # or clear the stop signal before the current request has restored MAA.
@@ -276,8 +307,32 @@ def create_app(
         with exclusive_device_access():
             yield
 
-    if start_background_collector and not cfg.demo_mode and cfg.active_accounts():
-        collector.start_loop(lambda: (app.state.config, app.state.data_dir))
+    def quiesce():
+        # Invoked on the event loop between requests. Keep the device lock until exit.
+        if (app.state.inflight or app.state.draining or app.state.probation
+                or guard.emergency_stop.is_triggered or not device_lock.acquire(False)):
+            return False
+        try:
+            if not sky.lock.acquire(False):
+                return False
+            try:
+                if any(s["expires"] > time.time() for s in sky.scans.values()):
+                    return False
+                require_resolved_actions()
+                if not collector.pause_if_idle():
+                    return False
+                sky.stop.set()
+                app.state.draining = True
+                return True
+            finally:
+                sky.lock.release()
+        except HTTPException:
+            return False
+        finally:
+            if not app.state.draining:
+                device_lock.release()
+
+    app.state.quiesce = quiesce
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -294,9 +349,23 @@ def create_app(
         }
 
     @app.post("/api/updates", dependencies=[Depends(require_account_mode)])
-    def client_updates(action: Literal["status", "manual", "auto", "enable", "disable"] = "status"):
+    def client_updates(
+        request: Request,
+        action: Literal["status", "manual", "auto", "enable", "disable",
+                        "automatic", "confirm", "check", "install"] = "status",
+        version: str | None = None,
+    ):
+        if action in {"install", "automatic", "confirm", "check"} and (
+            request.headers.get("X-Ark-Update") != "1"
+            or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+        ):
+            raise HTTPException(403, "请从本机客户端确认更新设置。")
         try:
-            return check_updates(app.state.data_dir, action)
+            if app.state.updater:
+                return app.state.updater.handle(app.state.data_dir, action, version)
+            if action == "install":
+                raise HTTPException(409, "仅便携版支持安装。")
+            return {**check_updates(app.state.data_dir, action), "supported": False, "phase": "idle"}
         except (OSError, ValueError) as exc:
             raise HTTPException(409, "无法读写本机更新设置，请检查数据目录。") from exc
 

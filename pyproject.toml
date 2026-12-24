@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arknights-console"
-version = "0.1.1"
+version = "0.1.2"
 description = "Open-source local operations dashboard & Autopilot companion for Arknights + MAA."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -15,6 +15,7 @@ dependencies = [
   "pydantic>=2.9.0,<3.0.0",
   "Pillow>=11.0.0,<13.0.0",
   "watchfiles>=0.24.0,<2.0.0",
+  "cryptography>=45,<50",
 ]
 
 [project.optional-dependencies]
