@@ -1,7 +1,9 @@
 """Exercises the real HTTP controller, session, executors and journal without a device."""
 
 import json
+import sys
 import threading
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -118,11 +120,22 @@ def run(client, plan, **extra):
     return client.post(BASE + "run", json={"plan_id": plan["plan_id"], "confirm": True, **extra})
 
 
-def completed(client):
+# A single run can include several rounds, each with real config reads and
+# durable journal writes. This is a deadlock guard, not a per-run latency target.
+def completed(client, *, timeout=20):
     thread = client.app.state.autopilot_mgr._worker
-    thread.join(4)
-    assert not thread.is_alive()
-    return client.get(BASE + "status").json()
+    assert thread is not None, "Expected an autopilot worker after submitting the plan"
+    # Wait through finalization and device-lock release before reading status.
+    thread.join(timeout=timeout)
+    if thread.is_alive():
+        # Status itself can block on the manager lock. Inspect only this worker.
+        frame = sys._current_frames().get(thread.ident)
+        stack = traceback.extract_stack(frame, limit=12) if frame else []
+        location = " -> ".join(f"{Path(f.filename).name}:{f.lineno} in {f.name}" for f in stack)
+        pytest.fail(f"{thread.name} still running after {timeout}s: {location or 'stack unavailable'}")
+    response = client.get(BASE + "status")
+    response.raise_for_status()
+    return response.json()
 
 
 def test_proxy_confirmation_once_and_persistent_progress(tmp_path, device):
@@ -366,6 +379,8 @@ def test_holds_device_until_emergency_stop_completes(tmp_path, device, monkeypat
         assert run(client, plan).status_code == 202
         try:
             assert blocked.wait(3)
+            with pytest.raises(pytest.fail.Exception, match=r"ark-console-autopilot .* in pause"):
+                completed(client, timeout=0)
             assert client.get(BASE + "status").json()["state"] == "running"
             assert run(client, plan).status_code == 409
             assert client.post(BASE + "dry-run").status_code == 409

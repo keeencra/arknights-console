@@ -248,7 +248,6 @@ def submit(client, *, spend=True, continuous=False):
         plan = client.post(live.BASE + "dry-run?daily_account_id=fixture").json()["plan"]
     response = live.run(client, plan, confirm_batch=continuous, confirm_spend=spend)
     assert response.status_code == 202, (plan["actions"], response.text)
-    client.app.state.autopilot_mgr._worker.join(12)
     return live.completed(client)
 
 
