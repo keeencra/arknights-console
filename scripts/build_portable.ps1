@@ -3,7 +3,7 @@
   Build a standalone Windows portable zip package (no Python/Node required for end users).
 #>
 param(
-  [string]$Version = "0.1.2-local",
+  [string]$Version = "0.1.3-local",
   [string]$PythonExe = "",
   [string]$NodeLicense = "",
   [string]$SigningKey = "",
@@ -55,6 +55,7 @@ $StageDir = Join-Path $BuildDir "output"
   --specpath $BuildDir `
   --workpath (Join-Path $BuildDir "cache") `
   --distpath $StageDir `
+  --exclude-module cv2 `
   --onedir `
   --noconsole `
   --name "arknights-console" `
@@ -63,6 +64,10 @@ $StageDir = Join-Path $BuildDir "output"
   --add-data "$RepoRoot/server/bridge/THIRD_PARTY.txt;bridge" `
   --add-data "$RepoRoot/demo-data;demo-data" `
   --add-data "$RepoRoot/core/services/module_catalog.json;core/services" `
+  --add-data "$RepoRoot/core/services/module_missions.json;core/services" `
+  --add-data "$RepoRoot/core/services/combat_stats.json;core/services" `
+  --add-data "$RepoRoot/core/services/combat_waves.json;core/services" `
+  --add-data "$RepoRoot/core/services/combat_views.json;core/services" `
   --add-data "$RepoRoot/core/services/training_catalog.json;core/services" `
   --collect-submodules "uvicorn" `
   server/cli.py

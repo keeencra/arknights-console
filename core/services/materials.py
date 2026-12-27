@@ -129,6 +129,7 @@ def material_plan(
         issue = "有材料缺少库存读数，无法比较缺口。"
     return {
         "name": chosen["name"],
+        "start": chosen["start"].isoformat(),
         "end": chosen["end"].isoformat(),
         "issue": issue,
         "rows": rows,

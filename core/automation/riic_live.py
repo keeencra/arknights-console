@@ -20,7 +20,7 @@ from core.planners.riic_review import ROOMS
 class BaseSession:
     """Caller holds exclusive_run for the complete sequence, including the return home."""
 
-    def __init__(self, account, data, guard, authorize, observer=None, invalidate=None):
+    def __init__(self, account, data, guard, authorize, observer=None, invalidate=None, *, adapter=None):
         self.account, self.guard = account, guard
         self.authorize, self.observer = authorize, observer
         self.invalidate = invalidate
@@ -29,6 +29,7 @@ class BaseSession:
         self.ledger = Ledger(data)
         self.data = data
         self.token = None
+        self.validate_commit = None
         self.events = []
         self.identified = False
         self.inputs = 0
@@ -45,7 +46,7 @@ class BaseSession:
         )
         require(not self.ledger.pending(), "上次操作待核实，禁止重放。")
         self.reader = BaseReader(account.maa_dir)
-        self.device = create_emulator_adapter(account.emulator)
+        self.device = adapter if adapter is not None else create_emulator_adapter(account.emulator)
         require(self.device, "没有可用设备。")
         self.device.stop_signal = guard.emergency_stop
         self.check()
@@ -88,6 +89,9 @@ class BaseSession:
             "未确认身份或本轮操作次数已达上限。",
         )
         now = self.capture(None)
+        if self.validate_commit:
+            self.validate_commit(now, x, y)
+            self.validate_commit = None
         whole = ImageChops.difference(im.resize((120, 68)), now.resize((120, 68)))
         rect = (x - 16, y - 9, x + 16, y + 9)
         local = ImageChops.difference(crop(im, rect), crop(now, rect))

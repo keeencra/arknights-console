@@ -1,8 +1,46 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AutopilotStatus, HealthResponse } from '../types'
+import type { AccountConfigItem, AutopilotStatus, HealthResponse } from '../types'
+
+export const hasCertRotation = (p: AccountConfigItem['autopilot']) =>
+  p.cert_rotation && p.allow_cert_redeem && (p.green_cert_mode !== 'off' || p.yellow_cert_mode === 'pulls_258')
+
+export const combatSteps = [
+  { id: 'annihilation', name: '每周剿灭' },
+  { id: 'expiring_medicine', name: '使用临期理智药' },
+  { id: 'depot_scan', name: '单独识别仓库' },
+  { id: 'material_farm', name: '刷材料' },
+  { id: 'material_craft', name: '培养材料自动合成' },
+  { id: 'operator_training', name: '按目标培养干员' },
+  { id: 'module_training', name: '按目标培养模组' },
+  { id: 'sanity_clear', name: '自动清理智' },
+] as const
+
+export const dailySteps = [
+  { id: 'recruit', name: '自动公招' },
+  { id: 'base_collect', name: '基建收菜' },
+  { id: 'base_shift', name: '基建自动换班' },
+  { id: 'base_drone', name: '无人机加速' },
+  { id: 'base_clue', name: '线索交流' },
+  { id: 'visit_friends', name: '好友访问' },
+  { id: 'collect_credit', name: '信用收取' },
+  { id: 'credit_shop', name: '信用商店购买' },
+  ...combatSteps,
+] as const
+
+export const rewards = [
+  { id: 'signin', name: '每日签到', hint: '仅限游戏内当日免费签到' },
+  { id: 'mail', name: '邮件附件', hint: '收取全部附件，保留邮件' },
+  { id: 'daily', name: '日常任务', hint: '收集当前可领的每日奖励' },
+  { id: 'weekly', name: '周常任务', hint: '每日检查本周新增奖励' },
+  { id: 'event', name: '活动任务', hint: '仅领指定活动已完成的任务' },
+] as const
 
 const stepLabels: Record<string, string> = {
-  event_scan: '活动进度识别', event_farm: '代理补货', sss_scan: '保全进度识别',
+  startup: '核对设备与登录状态',
+  ...Object.fromEntries(dailySteps.map(r => [r.id, r.name])),
+  ...Object.fromEntries(rewards.map(r => ['claim_' + r.id, r.name + '领取'])),
+  claim_signin: '游戏内自动签到',
+  event_scan: '活动进度识别', event_farm: '活动刷材料', sss_scan: '保全进度识别',
   event_clear: '活动推图', activity_shop_redeem: '活动商店兑换',
   cert_redeem: '凭证兑换', sss_delegate: '保全派驻',
 }
@@ -49,13 +87,14 @@ export function useAutopilot(health: HealthResponse | null, viewing: boolean) {
   }, [health, viewing, refresh])
 
   const running = status?.state === 'running'
+  const armed = status?.rotation_timer?.armed
   useEffect(() => {
-    if (!health || (!viewing && !running && !unavailable)) return
+    if (!health || (!viewing && !running && !unavailable && !armed && (__LOCAL_EDITION__ || health.demo_mode))) return
     const timer = window.setInterval(() => {
       if (!active.current) void refresh()
-    }, running ? 1500 : 5000)
+    }, running ? 1500 : viewing || armed || unavailable ? 5000 : 15000)
     return () => window.clearInterval(timer)
-  }, [health, viewing, running, unavailable, refresh])
+  }, [health, viewing, running, unavailable, armed, refresh])
 
   return { status, running, unavailable, refresh }
 }

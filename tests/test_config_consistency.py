@@ -66,6 +66,10 @@ def test_legacy_config_loads_with_safe_defaults_without_rewriting(tmp_path: Path
     assert cfg.scheduler.windows_task_prefix == "Example-"
     assert cfg.scheduler.protected_prefixes == SchedulerConfig().protected_prefixes
     assert not cfg.accounts[0].autopilot.enabled
+    assert cfg.accounts[0].autopilot.reward_claims == []
+    daily = cfg.accounts[0].autopilot.daily
+    assert not (daily.recruit or daily.visit_friends or daily.collect_credit or daily.credit_shop)
+    assert not daily.credit_items and not daily.credit_limit
     assert cfg.accounts[0].autopilot.max_auto_stages_per_day == 3
 
 

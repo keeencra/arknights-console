@@ -1,19 +1,23 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { AccountOverview, ExportInfo } from '../types'
 import { ExportSource, formatTime } from './DataSource'
-import './modules.css'
+import { navigationText, type ModuleNavigation } from './moduleNavigation'
+import { ModulePrerequisites, Totals, fmt, gapText, type Material } from './ModuleShared'
+
+const ModuleStageExplorer = lazy(() => import('./ModuleStageExplorer'))
 
 type Target = { module: string; priority: number; level: number }
-type Plan = { reserve: number; targets: Target[] }
-export type Material = {
-  id: string; name: string; required: number; available: number | null; gap: number | null
-}
+type Plan = { reserve: number; targets: Target[]; confirmed: Record<string, number> }
 type Choice = {
   current_trust: number | null
   name: string; code: string; owned: boolean; level: number; missions: number
+  conditions: {
+    summary: string; stage?: string; skills?: number[]; navigation?: ModuleNavigation
+    profession?: 'WARRIOR' | 'MEDIC' | 'CASTER'; prerequisites?: string[]; cross_prerequisites?: string[]
+  }[]
   elite: number | null; op_level: number | null; current: number | null
 }
-type Report = {
+export type ModuleReport = {
   skland?: {at: number; count: number}
   account_id: string; revision: string; plan: Plan; saved_at: string | null
   sources: { box: ExportInfo; depot: ExportInfo }
@@ -21,10 +25,12 @@ type Report = {
   steps: Array<Target & { start: number; materials: Material[]; trust: number; unlisted: boolean }>
   totals: Material[]
 }
+type Report = ModuleReport
 
-const fmt = (n: number) => n.toLocaleString('zh-CN')
-const gapText = (m: Material) => m.gap == null ? '库存未知' : m.gap ? '缺 ' + fmt(m.gap) : '够用'
-const current = (o: Choice) => o.current == null ? '模组等级未知' : '当前 Lv.' + o.current
+const current = (o: Choice, confirmed?: number) => {
+  const n = o.current ?? confirmed
+  return n == null ? '模组等级待核实' : (o.current == null ? '核实补录' : '档案读数') + ' · ' + (n === 0 ? '未解锁' : 'Lv.' + n)
+}
 const describe = (o: Choice) => o.name + ' · ' + o.code
 const failure = (err: unknown) => err instanceof Error ? err.message : '请求失败，请重新读取。'
 
@@ -65,25 +71,6 @@ function StagePicker({ value, onChange, label, priority = false, disabled = fals
   </select>
 }
 
-export function Totals({ rows }: { rows: Material[] }) {
-  if (!rows.length) return <p className="muted-small">当前计划没有新增用料。</p>
-  const gaps = rows.filter(m => m.gap).length
-  const unknown = rows.filter(m => m.gap == null).length
-  return <aside className="panel module-cost">
-    <div className="card-head"><h3>材料总计</h3><span>{gaps} 种不足 · {unknown} 种待核实</span></div>
-    <p className="muted-small">可用量已扣除计划保留额。仓库缺项显示「—」。</p>
-    <table>
-      <thead><tr><th>材料</th><th>需要</th><th>可用</th><th>缺口</th></tr></thead>
-      <tbody>{rows.map(m => <tr key={m.id}>
-        <td>{m.name}</td><td>{fmt(m.required)}</td><td>{m.available == null ? '—' : fmt(m.available)}</td>
-        <td className={m.gap == null ? 'muted-small' : m.gap ? 'text-warn' : 'module-ok'}>
-          {m.gap == null ? '待核实' : m.gap ? fmt(m.gap) : '够用'}
-        </td>
-      </tr>)}</tbody>
-    </table>
-  </aside>
-}
-
 export default function ModulePanel({ account, demo, initialSearch }: {
   account: AccountOverview; demo: boolean; initialSearch: string
 }) {
@@ -98,6 +85,7 @@ export default function ModulePanel({ account, demo, initialSearch }: {
   const [selected, select] = useState('')
   const [priority, setPriority] = useState(1)
   const [level, setLevel] = useState(1)
+  const [showRoutes, setShowRoutes] = useState(false)
   const id = account.id
   const reset = () => {
     if (draft && !window.confirm('放弃本次未保存的修改，重新读取本号计划？')) return
@@ -139,8 +127,10 @@ export default function ModulePanel({ account, demo, initialSearch }: {
   const option = available.find(([key]) => key === selected) ?? available[0]
   const plan = draft ?? base.plan
   const report = draft ? preview : base
-  const change = (targets: Target[], reserve = plan.reserve) => {
-    setDraft({ targets: [...targets].sort((a, b) => a.priority - b.priority), reserve })
+  const change = (targets: Target[], reserve = plan.reserve, levels = plan.confirmed) => {
+    const confirmed = Object.fromEntries(Object.entries(levels).filter(([mid]) =>
+      targets.some(t => t.module === mid) && base.options[mid]?.current == null))
+    setDraft({ targets: [...targets].sort((a, b) => a.priority - b.priority), reserve, confirmed })
     setError('')
     setPreview(undefined)
     setSaved(false)
@@ -172,7 +162,7 @@ export default function ModulePanel({ account, demo, initialSearch }: {
     <div className="card-head">
       <div>
         <h2>模组培养 <span className="tag">{account.name}</span></h2>
-        <p className="muted-small">只做本地试算。不会解锁模组、合成材料或派发托管任务。</p>
+        <p className="muted-small">保存只更新本号计划。在设置向导的「模组养成」授权任务、解锁或升级，在「理智与作战」选择按模组目标刷取。</p>
       </div>
       <div className="actions">
         <button className="btn" disabled={saving} onClick={reset}>重新读取</button>
@@ -187,7 +177,13 @@ export default function ModulePanel({ account, demo, initialSearch }: {
       <div role="status"><strong>{demo ? '示例试算' : draft ? '草稿未保存' : saved ? '已保存并回读' : '本号计划'}</strong>
         <p className="muted-small">{draft ? '切换页面或账号前请保存' : base.saved_at ? formatTime(base.saved_at) : '尚无保存记录'}</p>
       </div>
+      <button type="button" className="btn" aria-expanded={showRoutes} onClick={() => setShowRoutes(!showRoutes)}>
+        {showRoutes ? '收起路线图' : '敌人路线与波次图'}
+      </button>
     </div>
+    {showRoutes && <Suspense fallback={<p role="status">正在加载路线图…</p>}>
+      <ModuleStageExplorer />
+    </Suspense>}
     <fieldset disabled={saving} className="module-fields">
       <div className="module-add panel">
         <label>干员或型号<input className="input" type="search" value={query} placeholder="输入名称或型号"
@@ -208,7 +204,7 @@ export default function ModulePanel({ account, demo, initialSearch }: {
         <label>保留龙门币 <input className="input" type="number" min="0" max="2147483647" step="1"
           value={plan.reserve} onChange={e => change(plan.targets, Number(e.target.value))} /></label>
       </div>
-      <p className="muted-small">从 P1 到 P4 依次分配材料，同档可调序。模组等级未知时从 0 估算。信赖和解锁任务需在游戏内核实。</p>
+      <p className="muted-small">从 P1 到 P4 依次分配材料，同档可调序。等级未知时仅从 0 试算。托管前需核对并补录，信赖与任务以游戏实测为准。</p>
       {error && <p className="alert" role="alert">{error}</p>}
       {report?.steps.some(step => step.unlisted) && <p className="text-warn">
         部分等级未列费用，合计仅包含已知材料，请在游戏内核实。
@@ -223,9 +219,20 @@ export default function ModulePanel({ account, demo, initialSearch }: {
             return <article className="panel module-step" key={i}>
               <div className="module-toolbar">
                 <strong><span className="tag tag-running">P{target.priority}</span> {info}</strong>
-                <span className="muted-small">{current(o)}</span>
+                <span className="muted-small">{current(o, plan.confirmed[target.module])}</span>
               </div>
               <div className="actions">
+                {o.owned && o.current == null && <label className="module-current">实测等级
+                  <select className="input" value={plan.confirmed[target.module] ?? ''}
+                    onChange={e => {
+                      const levels = { ...plan.confirmed }
+                      if (e.target.value === '') delete levels[target.module]
+                      else levels[target.module] = Number(e.target.value)
+                      change(plan.targets, plan.reserve, levels)
+                    }}>
+                    <option value="">待核实</option><option value={0}>0 · 未解锁</option>
+                    {[1,2,3].map(n => <option key={n} value={n}>{n} 级</option>)}
+                  </select></label>}
                 <StagePicker priority label={'第' + (i + 1) + '步优先级'} value={target.priority} disabled={!o.owned}
                   onChange={priority => replace(i, { priority })} />
                 <StagePicker label={'第' + (i + 1) + '步目标等级'} value={target.level} disabled={!o.owned}
@@ -240,6 +247,11 @@ export default function ModulePanel({ account, demo, initialSearch }: {
                 <p className="muted-small">干员 E{o.elite} L{o.op_level} · <span className={ready ? '' : 'text-warn'}>解锁需精二 {o.level} 级</span>
                   {step && step.trust > 0 && <span className={o.current_trust != null && o.current_trust < step.trust ? 'text-warn' : ''}> · 信赖 {o.current_trust ?? '待核实'} / 需 {step.trust}%</span>}
                   {step?.start === 0 && o.missions > 0 && ' · 解锁任务 ' + o.missions + ' 项'}</p>}
+              {step?.start === 0 && o.conditions.map((rule, index) =>
+                <div className="muted-small" key={index}>任务 {index + 1} · {rule.summary}
+                  {rule.navigation && <><br />{navigationText(rule.navigation)}</>}
+                  <ModulePrerequisites stages={rule.prerequisites} cross={rule.cross_prerequisites} />
+                </div>)}
               {step?.unlisted && <span className="text-warn">用料待核实</span>}
               {step && (step.materials.length ? <>
                 <strong>Lv.{step.start} → Lv.{step.level} 预计用料</strong>

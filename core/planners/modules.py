@@ -3,7 +3,7 @@
 from collections import Counter
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.services.items import item_of
 
@@ -19,6 +19,15 @@ class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     reserve: int = Field(ge=0, le=2_147_483_647)
     targets: list[Target] = Field(max_length=120)
+    confirmed: dict[str, int] = Field(default={}, max_length=120)
+
+    @model_validator(mode="after")
+    def validate_confirmed(self):
+        if self.confirmed.keys() - {t.module for t in self.targets} or any(
+            not 0 <= n <= 3 for n in self.confirmed.values()
+        ):
+            raise ValueError("补录等级只适用于本计划中的模组，范围 0 至 3。")
+        return self
 
 
 class PlanError(ValueError):
@@ -51,6 +60,8 @@ def estimate(plan: Plan, options: dict[str, dict], stock: dict[str, int]) -> dic
         if prior and (prior.priority == target.priority or prior.level >= target.level):
             raise PlanError("同一模组每档只能安排一次，后续档的目标等级须更高。")
         level = module["current"]
+        if level is None:
+            level = plan.confirmed.get(mid)
         start = max(level or 0, prior.level if prior else 0)
         previous[mid] = target
         cost: Counter[str] = Counter()

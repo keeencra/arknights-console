@@ -91,6 +91,219 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "rotate": {
+          "default": false,
+          "title": "Rotate",
+          "type": "boolean"
+        },
+        "rotation_order": {
+          "default": 1,
+          "maximum": 999,
+          "minimum": 1,
+          "title": "Rotation Order",
+          "type": "integer"
+        },
+        "auto_login": {
+          "default": false,
+          "title": "Auto Login",
+          "type": "boolean"
+        },
+        "launch_instance": {
+          "default": false,
+          "title": "Launch Instance",
+          "type": "boolean"
+        },
+        "daily": {
+          "$ref": "#/$defs/DailyPolicy",
+          "default": {
+            "recruit": false,
+            "recruit_limit": 3,
+            "permit_reserve": 0,
+            "base_collect": false,
+            "deliver_orders": false,
+            "base_shift": false,
+            "full_rotation": false,
+            "base_drone": false,
+            "drone_product": "赤金",
+            "drone_limit": 0,
+            "drone_reserve": 0,
+            "base_clue": false,
+            "visit_friends": false,
+            "visit_limit": 10,
+            "collect_credit": false,
+            "credit_shop": false,
+            "credit_items": [],
+            "credit_excluded": [],
+            "credit_limit": 0,
+            "credit_reserve": 0,
+            "max_price": 300,
+            "min_discount": 1,
+            "annihilation": false,
+            "annihilation_limit": 5,
+            "expiring_medicine": false,
+            "expiry_hours": 48,
+            "material_farm": false,
+            "depot_scan": false,
+            "material_mode": "fixed",
+            "material_craft": false,
+            "craft_limit": 1,
+            "craft_lmd_limit": 0,
+            "operator_training": false,
+            "training_actions": [],
+            "training_limit": 1,
+            "training_priority": 4,
+            "training_lmd_limit": 0,
+            "module_training": false,
+            "module_actions": [],
+            "module_priority": 4,
+            "module_max_level": 3,
+            "module_limit": 1,
+            "module_lmd_limit": 0,
+            "module_block_reserve": 0,
+            "module_mission_runs": 1,
+            "module_prts_runs": 1,
+            "module_prts_pages": 2,
+            "module_prts_verified": true,
+            "module_prts_team": 12,
+            "module_prts_slot": 4,
+            "module_low_cost": false,
+            "module_low_rarity": 4,
+            "module_substitute": "off",
+            "module_substitutions": [],
+            "module_substitute_limit": 2,
+            "module_support": false,
+            "module_support_names": [],
+            "module_support_limit": 1,
+            "module_generate": false,
+            "module_generate_team": 6,
+            "module_generate_limit": 1,
+            "module_wave_analysis": false,
+            "module_complex": false,
+            "module_special": false,
+            "module_lane_limit": 4,
+            "module_wave_limit": 8,
+            "module_allow_air": false,
+            "module_deploy": "balanced",
+            "module_skill_timing": "auto",
+            "module_skill_lead": 2,
+            "module_optimize": false,
+            "module_optimize_limit": 1,
+            "module_live": false,
+            "module_live_deploy": false,
+            "module_live_skill": false,
+            "module_live_rescue": false,
+            "module_live_interval": 1000,
+            "module_live_stall": 15,
+            "module_live_limit": 4,
+            "module_rescue_limit": 1,
+            "module_tracking": false,
+            "module_track_frames": 3,
+            "module_reposition": false,
+            "module_shift_radius": 2,
+            "module_intercept": false,
+            "module_intercept_distance": 3,
+            "module_intercept_limit": 2,
+            "module_barless": false,
+            "module_motion_threshold": 32,
+            "module_motion_actions": false,
+            "module_moving_camera": false,
+            "module_camera_calibration": false,
+            "module_camera_frames": 3,
+            "module_camera_fractional": false,
+            "module_camera_vertical": false,
+            "module_camera_zoom": false,
+            "module_camera_height": false,
+            "module_camera_max_y": 2,
+            "module_camera_zoom_pct": 15,
+            "module_pan_deploy": false,
+            "module_pan_skill": false,
+            "module_pan_device": false,
+            "module_mechanism": false,
+            "module_device_card": false,
+            "module_roadblock": false,
+            "module_field_terrain": false,
+            "module_field_supply": false,
+            "module_field_ids": [],
+            "module_field_limit": 3,
+            "module_field_reserve": 10,
+            "module_field_stages": [],
+            "module_stage_pool": [
+              "1-7"
+            ],
+            "module_stage_order": "cost",
+            "module_stage_kinds": [],
+            "module_allow_ex": false,
+            "module_allow_zero_cost": false,
+            "module_fill_role": false,
+            "module_unlock_kinds": [],
+            "module_chapter_limit": 1,
+            "module_crystal_reserve": 0,
+            "module_push": false,
+            "module_push_limit": 3,
+            "module_push_story": false,
+            "module_tutorial": false,
+            "module_tutorial_steps": 30,
+            "module_fixed": false,
+            "module_cross_chapter": false,
+            "module_cross_limit": 1,
+            "module_unlock_roles": [],
+            "module_switch_form": false,
+            "module_restore_form": true,
+            "module_nav_swipes": 12,
+            "module_nav_recent": false,
+            "module_check_conditions": false,
+            "module_switch_failure": false,
+            "module_switch_stalled": false,
+            "module_switch_limit": 1,
+            "module_routes": [],
+            "module_expand": true,
+            "material_goals": [],
+            "material_stages": [],
+            "material_stage": "",
+            "material_runs": 1,
+            "sanity_clear": false,
+            "sanity_stage": "",
+            "sanity_runs": 10,
+            "sanity_reserve": 0,
+            "sanity_cost_limit": 36
+          }
+        },
+        "event_rotation": {
+          "$ref": "#/$defs/EventRotationPolicy",
+          "default": {
+            "enabled": false,
+            "starts_at": "",
+            "stages_end": "",
+            "shop_end": "",
+            "farm_stage": "",
+            "farm_runs": 0
+          }
+        },
+        "reward_event": {
+          "$ref": "#/$defs/RewardEventPolicy",
+          "default": {
+            "name": "",
+            "starts_at": "",
+            "ends_at": ""
+          }
+        },
+        "reward_claims": {
+          "default": [],
+          "description": "Opt-in reward pages. Each may be claimed once per game day per server and UID.",
+          "items": {
+            "enum": [
+              "signin",
+              "mail",
+              "daily",
+              "weekly",
+              "event"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Reward Claims",
+          "type": "array"
+        },
         "expected_uid": {
           "default": "",
           "description": "UID displayed on the game home screen. Required for live actions.",
@@ -153,7 +366,7 @@
         },
         "max_green_spend": {
           "default": 0,
-          "description": "Maximum green certificates per run. Zero disables spending.",
+          "description": "Green certificate cap per game month when cert_rotation is enabled, otherwise per run. Zero disables spending.",
           "maximum": 50000,
           "minimum": 0,
           "title": "Max Green Spend",
@@ -174,6 +387,12 @@
         "allow_cert_redeem": {
           "default": false,
           "title": "Allow Cert Redeem",
+          "type": "boolean"
+        },
+        "cert_rotation": {
+          "default": false,
+          "description": "Include authorized certificate purchases in daily rotations and enforce per-game-month receipts.",
+          "title": "Cert Rotation",
           "type": "boolean"
         },
         "allow_sss": {
@@ -236,6 +455,29 @@
           "maximum": 50000,
           "minimum": 0,
           "title": "Green Cert Reserve",
+          "type": "integer"
+        },
+        "green_cert_max_tier": {
+          "default": 3,
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Green Cert Max Tier",
+          "type": "integer"
+        },
+        "green_cert_quantity": {
+          "default": "stock",
+          "enum": [
+            "stock",
+            "single"
+          ],
+          "title": "Green Cert Quantity",
+          "type": "string"
+        },
+        "green_cert_count_limit": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Green Cert Count Limit",
           "type": "integer"
         },
         "green_cert_items": {
@@ -338,6 +580,990 @@
       "title": "AutopilotAccountPolicy",
       "type": "object"
     },
+    "DailyPolicy": {
+      "additionalProperties": false,
+      "description": "Per-character limits, reset at 04:00 Beijing time. No implicit grants.",
+      "properties": {
+        "recruit": {
+          "default": false,
+          "title": "Recruit",
+          "type": "boolean"
+        },
+        "recruit_limit": {
+          "default": 3,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Recruit Limit",
+          "type": "integer"
+        },
+        "permit_reserve": {
+          "default": 0,
+          "maximum": 9999,
+          "minimum": 0,
+          "title": "Permit Reserve",
+          "type": "integer"
+        },
+        "base_collect": {
+          "default": false,
+          "title": "Base Collect",
+          "type": "boolean"
+        },
+        "deliver_orders": {
+          "default": false,
+          "title": "Deliver Orders",
+          "type": "boolean"
+        },
+        "base_shift": {
+          "default": false,
+          "title": "Base Shift",
+          "type": "boolean"
+        },
+        "full_rotation": {
+          "default": false,
+          "title": "Full Rotation",
+          "type": "boolean"
+        },
+        "base_drone": {
+          "default": false,
+          "title": "Base Drone",
+          "type": "boolean"
+        },
+        "drone_product": {
+          "default": "赤金",
+          "enum": [
+            "赤金",
+            "作战记录",
+            "龙门商法"
+          ],
+          "title": "Drone Product",
+          "type": "string"
+        },
+        "drone_limit": {
+          "default": 0,
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Drone Limit",
+          "type": "integer"
+        },
+        "drone_reserve": {
+          "default": 0,
+          "maximum": 200,
+          "minimum": 0,
+          "title": "Drone Reserve",
+          "type": "integer"
+        },
+        "base_clue": {
+          "default": false,
+          "title": "Base Clue",
+          "type": "boolean"
+        },
+        "visit_friends": {
+          "default": false,
+          "title": "Visit Friends",
+          "type": "boolean"
+        },
+        "visit_limit": {
+          "default": 10,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Visit Limit",
+          "type": "integer"
+        },
+        "collect_credit": {
+          "default": false,
+          "title": "Collect Credit",
+          "type": "boolean"
+        },
+        "credit_shop": {
+          "default": false,
+          "title": "Credit Shop",
+          "type": "boolean"
+        },
+        "credit_items": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Credit Items",
+          "type": "array"
+        },
+        "credit_excluded": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Credit Excluded",
+          "type": "array"
+        },
+        "credit_limit": {
+          "default": 0,
+          "maximum": 9999,
+          "minimum": 0,
+          "title": "Credit Limit",
+          "type": "integer"
+        },
+        "credit_reserve": {
+          "default": 0,
+          "maximum": 9999,
+          "minimum": 0,
+          "title": "Credit Reserve",
+          "type": "integer"
+        },
+        "max_price": {
+          "default": 300,
+          "maximum": 9999,
+          "minimum": 1,
+          "title": "Max Price",
+          "type": "integer"
+        },
+        "min_discount": {
+          "default": 1,
+          "maximum": 99,
+          "minimum": 0,
+          "title": "Min Discount",
+          "type": "integer"
+        },
+        "annihilation": {
+          "default": false,
+          "title": "Annihilation",
+          "type": "boolean"
+        },
+        "annihilation_limit": {
+          "default": 5,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Annihilation Limit",
+          "type": "integer"
+        },
+        "expiring_medicine": {
+          "default": false,
+          "title": "Expiring Medicine",
+          "type": "boolean"
+        },
+        "expiry_hours": {
+          "default": 48,
+          "maximum": 48,
+          "minimum": 1,
+          "title": "Expiry Hours",
+          "type": "integer"
+        },
+        "material_farm": {
+          "default": false,
+          "title": "Material Farm",
+          "type": "boolean"
+        },
+        "depot_scan": {
+          "default": false,
+          "title": "Depot Scan",
+          "type": "boolean"
+        },
+        "material_mode": {
+          "default": "fixed",
+          "enum": [
+            "fixed",
+            "demand",
+            "training",
+            "modules"
+          ],
+          "title": "Material Mode",
+          "type": "string"
+        },
+        "material_craft": {
+          "default": false,
+          "title": "Material Craft",
+          "type": "boolean"
+        },
+        "craft_limit": {
+          "default": 1,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Craft Limit",
+          "type": "integer"
+        },
+        "craft_lmd_limit": {
+          "default": 0,
+          "maximum": 20000,
+          "minimum": 0,
+          "title": "Craft Lmd Limit",
+          "type": "integer"
+        },
+        "operator_training": {
+          "default": false,
+          "title": "Operator Training",
+          "type": "boolean"
+        },
+        "training_actions": {
+          "default": [],
+          "items": {
+            "enum": [
+              "level",
+              "elite",
+              "skill",
+              "mastery"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Training Actions",
+          "type": "array"
+        },
+        "training_limit": {
+          "default": 1,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Training Limit",
+          "type": "integer"
+        },
+        "training_priority": {
+          "default": 4,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Training Priority",
+          "type": "integer"
+        },
+        "training_lmd_limit": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Training Lmd Limit",
+          "type": "integer"
+        },
+        "module_training": {
+          "default": false,
+          "title": "Module Training",
+          "type": "boolean"
+        },
+        "module_actions": {
+          "default": [],
+          "items": {
+            "enum": [
+              "mission",
+              "unlock",
+              "upgrade"
+            ],
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Module Actions",
+          "type": "array"
+        },
+        "module_priority": {
+          "default": 4,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Module Priority",
+          "type": "integer"
+        },
+        "module_max_level": {
+          "default": 3,
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Module Max Level",
+          "type": "integer"
+        },
+        "module_limit": {
+          "default": 1,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Module Limit",
+          "type": "integer"
+        },
+        "module_lmd_limit": {
+          "default": 0,
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Module Lmd Limit",
+          "type": "integer"
+        },
+        "module_block_reserve": {
+          "default": 0,
+          "maximum": 9999,
+          "minimum": 0,
+          "title": "Module Block Reserve",
+          "type": "integer"
+        },
+        "module_mission_runs": {
+          "default": 1,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Module Mission Runs",
+          "type": "integer"
+        },
+        "module_prts_runs": {
+          "default": 1,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Module Prts Runs",
+          "type": "integer"
+        },
+        "module_prts_pages": {
+          "default": 2,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Module Prts Pages",
+          "type": "integer"
+        },
+        "module_prts_verified": {
+          "default": true,
+          "title": "Module Prts Verified",
+          "type": "boolean"
+        },
+        "module_prts_team": {
+          "default": 12,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Module Prts Team",
+          "type": "integer"
+        },
+        "module_prts_slot": {
+          "default": 4,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Module Prts Slot",
+          "type": "integer"
+        },
+        "module_low_cost": {
+          "default": false,
+          "title": "Module Low Cost",
+          "type": "boolean"
+        },
+        "module_low_rarity": {
+          "default": 4,
+          "maximum": 6,
+          "minimum": 3,
+          "title": "Module Low Rarity",
+          "type": "integer"
+        },
+        "module_substitute": {
+          "default": "off",
+          "enum": [
+            "off",
+            "manual",
+            "similar"
+          ],
+          "title": "Module Substitute",
+          "type": "string"
+        },
+        "module_substitutions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ModuleSubstitution"
+          },
+          "maxItems": 24,
+          "title": "Module Substitutions",
+          "type": "array"
+        },
+        "module_substitute_limit": {
+          "default": 2,
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Module Substitute Limit",
+          "type": "integer"
+        },
+        "module_support": {
+          "default": false,
+          "title": "Module Support",
+          "type": "boolean"
+        },
+        "module_support_names": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 24,
+          "title": "Module Support Names",
+          "type": "array"
+        },
+        "module_support_limit": {
+          "default": 1,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Module Support Limit",
+          "type": "integer"
+        },
+        "module_generate": {
+          "default": false,
+          "title": "Module Generate",
+          "type": "boolean"
+        },
+        "module_generate_team": {
+          "default": 6,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Module Generate Team",
+          "type": "integer"
+        },
+        "module_generate_limit": {
+          "default": 1,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Module Generate Limit",
+          "type": "integer"
+        },
+        "module_wave_analysis": {
+          "default": false,
+          "title": "Module Wave Analysis",
+          "type": "boolean"
+        },
+        "module_complex": {
+          "default": false,
+          "title": "Module Complex",
+          "type": "boolean"
+        },
+        "module_special": {
+          "default": false,
+          "title": "Module Special",
+          "type": "boolean"
+        },
+        "module_lane_limit": {
+          "default": 4,
+          "maximum": 8,
+          "minimum": 1,
+          "title": "Module Lane Limit",
+          "type": "integer"
+        },
+        "module_wave_limit": {
+          "default": 8,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Module Wave Limit",
+          "type": "integer"
+        },
+        "module_allow_air": {
+          "default": false,
+          "title": "Module Allow Air",
+          "type": "boolean"
+        },
+        "module_deploy": {
+          "default": "balanced",
+          "enum": [
+            "balanced",
+            "defense",
+            "rush"
+          ],
+          "title": "Module Deploy",
+          "type": "string"
+        },
+        "module_skill_timing": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "burst",
+            "off"
+          ],
+          "title": "Module Skill Timing",
+          "type": "string"
+        },
+        "module_skill_lead": {
+          "default": 2,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Module Skill Lead",
+          "type": "integer"
+        },
+        "module_optimize": {
+          "default": false,
+          "title": "Module Optimize",
+          "type": "boolean"
+        },
+        "module_optimize_limit": {
+          "default": 1,
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Module Optimize Limit",
+          "type": "integer"
+        },
+        "module_live": {
+          "default": false,
+          "title": "Module Live",
+          "type": "boolean"
+        },
+        "module_live_deploy": {
+          "default": false,
+          "title": "Module Live Deploy",
+          "type": "boolean"
+        },
+        "module_live_skill": {
+          "default": false,
+          "title": "Module Live Skill",
+          "type": "boolean"
+        },
+        "module_live_rescue": {
+          "default": false,
+          "title": "Module Live Rescue",
+          "type": "boolean"
+        },
+        "module_live_interval": {
+          "default": 1000,
+          "maximum": 3000,
+          "minimum": 500,
+          "title": "Module Live Interval",
+          "type": "integer"
+        },
+        "module_live_stall": {
+          "default": 15,
+          "maximum": 60,
+          "minimum": 5,
+          "title": "Module Live Stall",
+          "type": "integer"
+        },
+        "module_live_limit": {
+          "default": 4,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Module Live Limit",
+          "type": "integer"
+        },
+        "module_rescue_limit": {
+          "default": 1,
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Module Rescue Limit",
+          "type": "integer"
+        },
+        "module_tracking": {
+          "default": false,
+          "title": "Module Tracking",
+          "type": "boolean"
+        },
+        "module_track_frames": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 2,
+          "title": "Module Track Frames",
+          "type": "integer"
+        },
+        "module_reposition": {
+          "default": false,
+          "title": "Module Reposition",
+          "type": "boolean"
+        },
+        "module_shift_radius": {
+          "default": 2,
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Module Shift Radius",
+          "type": "integer"
+        },
+        "module_intercept": {
+          "default": false,
+          "title": "Module Intercept",
+          "type": "boolean"
+        },
+        "module_intercept_distance": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Module Intercept Distance",
+          "type": "integer"
+        },
+        "module_intercept_limit": {
+          "default": 2,
+          "maximum": 6,
+          "minimum": 1,
+          "title": "Module Intercept Limit",
+          "type": "integer"
+        },
+        "module_barless": {
+          "default": false,
+          "title": "Module Barless",
+          "type": "boolean"
+        },
+        "module_motion_threshold": {
+          "default": 32,
+          "maximum": 64,
+          "minimum": 16,
+          "title": "Module Motion Threshold",
+          "type": "integer"
+        },
+        "module_motion_actions": {
+          "default": false,
+          "title": "Module Motion Actions",
+          "type": "boolean"
+        },
+        "module_moving_camera": {
+          "default": false,
+          "title": "Module Moving Camera",
+          "type": "boolean"
+        },
+        "module_camera_calibration": {
+          "default": false,
+          "title": "Module Camera Calibration",
+          "type": "boolean"
+        },
+        "module_camera_frames": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 2,
+          "title": "Module Camera Frames",
+          "type": "integer"
+        },
+        "module_camera_fractional": {
+          "default": false,
+          "title": "Module Camera Fractional",
+          "type": "boolean"
+        },
+        "module_camera_vertical": {
+          "default": false,
+          "title": "Module Camera Vertical",
+          "type": "boolean"
+        },
+        "module_camera_zoom": {
+          "default": false,
+          "title": "Module Camera Zoom",
+          "type": "boolean"
+        },
+        "module_camera_height": {
+          "default": false,
+          "title": "Module Camera Height",
+          "type": "boolean"
+        },
+        "module_camera_max_y": {
+          "default": 2,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Module Camera Max Y",
+          "type": "integer"
+        },
+        "module_camera_zoom_pct": {
+          "default": 15,
+          "maximum": 30,
+          "minimum": 5,
+          "title": "Module Camera Zoom Pct",
+          "type": "integer"
+        },
+        "module_pan_deploy": {
+          "default": false,
+          "title": "Module Pan Deploy",
+          "type": "boolean"
+        },
+        "module_pan_skill": {
+          "default": false,
+          "title": "Module Pan Skill",
+          "type": "boolean"
+        },
+        "module_pan_device": {
+          "default": false,
+          "title": "Module Pan Device",
+          "type": "boolean"
+        },
+        "module_mechanism": {
+          "default": false,
+          "title": "Module Mechanism",
+          "type": "boolean"
+        },
+        "module_device_card": {
+          "default": false,
+          "title": "Module Device Card",
+          "type": "boolean"
+        },
+        "module_roadblock": {
+          "default": false,
+          "title": "Module Roadblock",
+          "type": "boolean"
+        },
+        "module_field_terrain": {
+          "default": false,
+          "title": "Module Field Terrain",
+          "type": "boolean"
+        },
+        "module_field_supply": {
+          "default": false,
+          "title": "Module Field Supply",
+          "type": "boolean"
+        },
+        "module_field_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Module Field Ids",
+          "type": "array"
+        },
+        "module_field_limit": {
+          "default": 3,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Module Field Limit",
+          "type": "integer"
+        },
+        "module_field_reserve": {
+          "default": 10,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Module Field Reserve",
+          "type": "integer"
+        },
+        "module_field_stages": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Module Field Stages",
+          "type": "array"
+        },
+        "module_stage_pool": {
+          "default": [
+            "1-7"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Module Stage Pool",
+          "type": "array"
+        },
+        "module_stage_order": {
+          "default": "cost",
+          "enum": [
+            "cost",
+            "listed"
+          ],
+          "title": "Module Stage Order",
+          "type": "string"
+        },
+        "module_stage_kinds": {
+          "default": [],
+          "items": {
+            "enum": [
+              "intermezzi",
+              "side",
+              "special"
+            ],
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Module Stage Kinds",
+          "type": "array"
+        },
+        "module_allow_ex": {
+          "default": false,
+          "title": "Module Allow Ex",
+          "type": "boolean"
+        },
+        "module_allow_zero_cost": {
+          "default": false,
+          "title": "Module Allow Zero Cost",
+          "type": "boolean"
+        },
+        "module_fill_role": {
+          "default": false,
+          "title": "Module Fill Role",
+          "type": "boolean"
+        },
+        "module_unlock_kinds": {
+          "default": [],
+          "items": {
+            "enum": [
+              "intermezzi",
+              "side"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Module Unlock Kinds",
+          "type": "array"
+        },
+        "module_chapter_limit": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Module Chapter Limit",
+          "type": "integer"
+        },
+        "module_crystal_reserve": {
+          "default": 0,
+          "maximum": 99,
+          "minimum": 0,
+          "title": "Module Crystal Reserve",
+          "type": "integer"
+        },
+        "module_push": {
+          "default": false,
+          "title": "Module Push",
+          "type": "boolean"
+        },
+        "module_push_limit": {
+          "default": 3,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Module Push Limit",
+          "type": "integer"
+        },
+        "module_push_story": {
+          "default": false,
+          "title": "Module Push Story",
+          "type": "boolean"
+        },
+        "module_tutorial": {
+          "default": false,
+          "title": "Module Tutorial",
+          "type": "boolean"
+        },
+        "module_tutorial_steps": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Module Tutorial Steps",
+          "type": "integer"
+        },
+        "module_fixed": {
+          "default": false,
+          "title": "Module Fixed",
+          "type": "boolean"
+        },
+        "module_cross_chapter": {
+          "default": false,
+          "title": "Module Cross Chapter",
+          "type": "boolean"
+        },
+        "module_cross_limit": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Module Cross Limit",
+          "type": "integer"
+        },
+        "module_unlock_roles": {
+          "default": [],
+          "items": {
+            "enum": [
+              "WARRIOR",
+              "MEDIC"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Module Unlock Roles",
+          "type": "array"
+        },
+        "module_switch_form": {
+          "default": false,
+          "title": "Module Switch Form",
+          "type": "boolean"
+        },
+        "module_restore_form": {
+          "default": true,
+          "title": "Module Restore Form",
+          "type": "boolean"
+        },
+        "module_nav_swipes": {
+          "default": 12,
+          "maximum": 16,
+          "minimum": 1,
+          "title": "Module Nav Swipes",
+          "type": "integer"
+        },
+        "module_nav_recent": {
+          "default": false,
+          "title": "Module Nav Recent",
+          "type": "boolean"
+        },
+        "module_check_conditions": {
+          "default": false,
+          "title": "Module Check Conditions",
+          "type": "boolean"
+        },
+        "module_switch_failure": {
+          "default": false,
+          "title": "Module Switch Failure",
+          "type": "boolean"
+        },
+        "module_switch_stalled": {
+          "default": false,
+          "title": "Module Switch Stalled",
+          "type": "boolean"
+        },
+        "module_switch_limit": {
+          "default": 1,
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Module Switch Limit",
+          "type": "integer"
+        },
+        "module_routes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ModuleRoute"
+          },
+          "maxItems": 240,
+          "title": "Module Routes",
+          "type": "array"
+        },
+        "module_expand": {
+          "default": true,
+          "title": "Module Expand",
+          "type": "boolean"
+        },
+        "material_goals": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MaterialGoal"
+          },
+          "maxItems": 12,
+          "title": "Material Goals",
+          "type": "array"
+        },
+        "material_stages": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Material Stages",
+          "type": "array"
+        },
+        "material_stage": {
+          "default": "",
+          "title": "Material Stage",
+          "type": "string"
+        },
+        "material_runs": {
+          "default": 1,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Material Runs",
+          "type": "integer"
+        },
+        "sanity_clear": {
+          "default": false,
+          "title": "Sanity Clear",
+          "type": "boolean"
+        },
+        "sanity_stage": {
+          "default": "",
+          "title": "Sanity Stage",
+          "type": "string"
+        },
+        "sanity_runs": {
+          "default": 10,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Sanity Runs",
+          "type": "integer"
+        },
+        "sanity_reserve": {
+          "default": 0,
+          "maximum": 999,
+          "minimum": 0,
+          "title": "Sanity Reserve",
+          "type": "integer"
+        },
+        "sanity_cost_limit": {
+          "default": 36,
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Sanity Cost Limit",
+          "type": "integer"
+        }
+      },
+      "title": "DailyPolicy",
+      "type": "object"
+    },
     "EmulatorConfig": {
       "properties": {
         "type": {
@@ -422,6 +1648,146 @@
       "title": "EmulatorType",
       "type": "string"
     },
+    "EventRotationPolicy": {
+      "additionalProperties": false,
+      "description": "Explicit Beijing wall times. A missing calendar never extends spending authority.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "starts_at": {
+          "default": "",
+          "title": "Starts At",
+          "type": "string"
+        },
+        "stages_end": {
+          "default": "",
+          "title": "Stages End",
+          "type": "string"
+        },
+        "shop_end": {
+          "default": "",
+          "title": "Shop End",
+          "type": "string"
+        },
+        "farm_stage": {
+          "default": "",
+          "maxLength": 12,
+          "title": "Farm Stage",
+          "type": "string"
+        },
+        "farm_runs": {
+          "default": 0,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Farm Runs",
+          "type": "integer"
+        }
+      },
+      "title": "EventRotationPolicy",
+      "type": "object"
+    },
+    "MaterialGoal": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "target": {
+          "maximum": 9999,
+          "minimum": 1,
+          "title": "Target",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "target"
+      ],
+      "title": "MaterialGoal",
+      "type": "object"
+    },
+    "ModuleRoute": {
+      "additionalProperties": false,
+      "description": "One mission and map. Only replace authorizes overwriting a game recording.",
+      "properties": {
+        "module": {
+          "pattern": "^uniequip_[0-9]{3}_[a-zA-Z0-9_]{1,80}$",
+          "title": "Module",
+          "type": "string"
+        },
+        "mission": {
+          "maximum": 2,
+          "minimum": 1,
+          "title": "Mission",
+          "type": "integer"
+        },
+        "stage": {
+          "pattern": "^(?:AUTO|(?:S?[0-9]{1,2}|R8|[A-Z]{2}(?:-EX|-HX)?)-[0-9]{1,3})$",
+          "title": "Stage",
+          "type": "string"
+        },
+        "mode": {
+          "default": "proxy",
+          "enum": [
+            "proxy",
+            "prts",
+            "replace"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "skill": {
+          "default": 0,
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Skill",
+          "type": "integer"
+        },
+        "job_id": {
+          "default": 0,
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Job Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "module",
+        "mission",
+        "stage"
+      ],
+      "title": "ModuleRoute",
+      "type": "object"
+    },
+    "ModuleSubstitution": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "replacement": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Replacement",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "replacement"
+      ],
+      "title": "ModuleSubstitution",
+      "type": "object"
+    },
     "MonthlyCardConfig": {
       "properties": {
         "enabled": {
@@ -464,6 +1830,108 @@
         }
       },
       "title": "MonthlyCardConfig",
+      "type": "object"
+    },
+    "NotificationConfig": {
+      "additionalProperties": false,
+      "description": "Local desktop delivery only. In-app reporting is always available.",
+      "properties": {
+        "desktop_alerts": {
+          "default": false,
+          "title": "Desktop Alerts",
+          "type": "boolean"
+        },
+        "desktop_completed": {
+          "default": false,
+          "title": "Desktop Completed",
+          "type": "boolean"
+        }
+      },
+      "title": "NotificationConfig",
+      "type": "object"
+    },
+    "RewardEventPolicy": {
+      "additionalProperties": false,
+      "description": "Free mission rewards have a separate deadline and confer no battle or shop rights.",
+      "properties": {
+        "name": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Name",
+          "type": "string"
+        },
+        "starts_at": {
+          "default": "",
+          "title": "Starts At",
+          "type": "string"
+        },
+        "ends_at": {
+          "default": "",
+          "title": "Ends At",
+          "type": "string"
+        }
+      },
+      "title": "RewardEventPolicy",
+      "type": "object"
+    },
+    "RotationConfig": {
+      "additionalProperties": false,
+      "description": "Preferences only. A live grant is transient and never loaded from disk.",
+      "properties": {
+        "times": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Times",
+          "type": "array"
+        },
+        "days": {
+          "default": 1,
+          "maximum": 7,
+          "minimum": 1,
+          "title": "Days",
+          "type": "integer"
+        },
+        "retry_limit": {
+          "default": 1,
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Retry Limit",
+          "type": "integer"
+        },
+        "retry_delay_seconds": {
+          "default": 15,
+          "maximum": 120,
+          "minimum": 5,
+          "title": "Retry Delay Seconds",
+          "type": "integer"
+        },
+        "reconnect": {
+          "default": false,
+          "title": "Reconnect",
+          "type": "boolean"
+        },
+        "restart_crashed": {
+          "default": false,
+          "title": "Restart Crashed",
+          "type": "boolean"
+        },
+        "stall_seconds": {
+          "default": 60,
+          "maximum": 300,
+          "minimum": 20,
+          "title": "Stall Seconds",
+          "type": "integer"
+        },
+        "resume_tasks": {
+          "default": false,
+          "title": "Resume Tasks",
+          "type": "boolean"
+        }
+      },
+      "title": "RotationConfig",
       "type": "object"
     },
     "SafetyConfig": {
@@ -617,6 +2085,12 @@
     },
     "scheduler": {
       "$ref": "#/$defs/SchedulerConfig"
+    },
+    "rotation": {
+      "$ref": "#/$defs/RotationConfig"
+    },
+    "notifications": {
+      "$ref": "#/$defs/NotificationConfig"
     },
     "server": {
       "$ref": "#/$defs/ServerConfig"

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import AutopilotPanel from './components/AutopilotPanel'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { NoticeBar } from './components/RunMonitor'
 import Appearance from './components/Appearance'
 import Updates from './components/Updates'
 import BriefingPanel from './components/BriefingPanel'
@@ -11,7 +11,6 @@ import OnboardingPanel from './components/OnboardingPanel'
 import PrtsPanel from './components/PrtsPanel'
 import RoutinePanel from './components/RoutinePanel'
 import { ScheduleOverview } from './components/SchedulerPanel'
-import SettingsModal from './components/SettingsModal'
 import { stepLabel, useAutopilot } from './components/useAutopilot'
 import type { HealthResponse, OverviewResponse } from './types'
 
@@ -19,6 +18,8 @@ import { Analytics, Board, Navigation, route, path, sections, tabs, type Tab as 
 import Guides from './components/Guides'
 import { SklandDesk } from './components/SklandDesk'
 
+const SettingsModal = lazy(() => import('./components/SettingsModal'))
+const AutopilotPanel = lazy(() => import('./components/AutopilotPanel'))
 const VALID_TABS = Object.keys(tabs) as TabKey[]
 const STORAGE_VISITED_KEY = 'ark_console_visited_v1'
 const STORAGE_LAST_TAB_KEY = 'ark_console_last_tab_v1'
@@ -90,6 +91,7 @@ export default function App() {
     try { sessionStorage.setItem(ACCOUNT_KEY, id) } catch { /* optional across reloads */ }
   }
   const account = overview?.accounts.find(a => a.id === selectedId) ?? overview?.accounts[0]
+  const accountName = (key: string) => overview?.accounts.find(a => a.id === key)?.name || key
   const [error, setError] = useState<string | null>(null)
   const [stopError, setStopError] = useState<string | null>(null)
   const refreshId = useRef(0)
@@ -98,6 +100,10 @@ export default function App() {
   const [boxFilter, setBoxFilter] = useState<Record<string, string>>({})
   const demo = overview?.mode === 'demo' || health?.demo_mode === true
   const autopilot = useAutopilot(health, tab === 'autopilot')
+  const [reportTarget, setReportTarget] = useState<{ day: string } | null>(null)
+  useEffect(() => {
+    if (tab !== 'autopilot') setReportTarget(null)
+  }, [tab])
   const canConfigure = !!health && !health.forced_demo && !autopilot.running
 
   const refresh = async () => {
@@ -211,7 +217,7 @@ export default function App() {
       </div>
       {account && overview && (
         <div className="account-switch">
-          {tab === 'autopilot' ? <strong>策略演练使用所有已加入的账号</strong> : (
+          {tab === 'autopilot' ? <strong>全部演练包含所有已加入的账号，也可单独演练本号日常或领奖</strong> : (
             <label>当前账号
               <select className="input" value={account.id} onChange={e => selectAccount(e.target.value)}>
                 {overview.accounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id}</option>)}
@@ -219,7 +225,7 @@ export default function App() {
             </label>
           )}
           <span>{tab === 'prts' && !demo ? '手动联网查询 · 本地匹配'
-            : tab === 'autopilot' ? '本地演练 · 不操作游戏'
+            : tab === 'autopilot' ? (__LOCAL_EDITION__ ? '本地演练 · 不操作游戏' : '演练不操作游戏 · 实机需另行确认')
             : tab === 'onboarding' ? '本地导入 · 实机同步需确认'
             : tab === 'sklandDesk' || tab === 'sklandGuide' ? '森空岛 · 授权后只读联网'
             : tab === 'closureGuide' ? '文件交接 · 外站单独打开'
@@ -228,10 +234,17 @@ export default function App() {
           {tab !== 'help' && <button className="btn btn-sm" onClick={() => setTab('help')}>查看数据来源</button>}
         </div>
       )}
+      {autopilot.status?.monitor && <NoticeBar data={autopilot.status.monitor} name={accountName} show={day => {
+        setReportTarget({ day })
+        setTab('autopilot')
+      }} />}
       {!__LOCAL_EDITION__ && autopilot.running && (
         <aside className="runner-strip" role="status">
           <strong>全托管{health?.emergency_stop || autopilot.status?.emergency_stop ? '正在停止' : '执行中'}</strong>
-          <span>{autopilot.status?.batch?.waiting_until ? '等待下一轮' : stepLabel(autopilot.status?.current_step ?? null)}</span>
+          <span>{autopilot.status?.current_account && accountName(autopilot.status.current_account)} {autopilot.status?.batch?.waiting_until ? '等待下一轮' : stepLabel(autopilot.status?.current_step ?? null)}
+            {autopilot.status?.monitor?.progress && <> · 已处理 {autopilot.status.monitor.progress.processed}
+              {autopilot.status.monitor.progress.total != null && '/' + autopilot.status.monitor.progress.total} 项</>}
+          </span>
           {tab !== 'autopilot' && (
             <button className="btn" onClick={() => setTab('autopilot')}>查看执行进度</button>
           )}
@@ -525,15 +538,16 @@ export default function App() {
       )}
 
       {tab === 'autopilot' && health && (
-        <div className="stack">
+        <Suspense fallback={<p className="muted-small">正在加载托管台账…</p>}>
           <AutopilotPanel
+            reportTarget={reportTarget}
             health={health}
             monitor={autopilot}
             onOpenSettings={() => setSettingsOpen(true)}
             onEmergencyChanged={() => void refresh()}
             onNavigate={(next) => setTab(next)}
           />
-        </div>
+        </Suspense>
       )}
 
       {tab === 'onboarding' && account && health && (
@@ -549,12 +563,16 @@ export default function App() {
       )}
 
       </div></div>
-      <SettingsModal
-        accountId={account?.id}
-        open={canConfigure && settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onSaved={() => void refresh()}
-      />
+      {canConfigure && settingsOpen && (
+        <Suspense fallback={<div className="modal-backdrop" role="status">正在加载设置…</div>}>
+          <SettingsModal
+            accountId={account?.id}
+            open
+            onClose={() => setSettingsOpen(false)}
+            onSaved={() => void refresh()}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

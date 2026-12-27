@@ -162,6 +162,40 @@ class GenericAdbAdapter(EmulatorAdapter):
             raise EmulatorError("缺少指定的 ADB 设备。")
         return self._run("get-serialno", timeout=5).decode(errors="replace").strip()
 
+    def connect_bound(self) -> bool:
+        """Do not use emulator-specific serial discovery for an unattended login."""
+        return GenericAdbAdapter.is_connected(self)
+
+    def on_launcher(self, foreground: str) -> bool:
+        if not foreground:
+            return False
+        resolved = self._run(
+            "shell", "cmd", "package", "resolve-activity", "--brief",
+            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME", timeout=6
+        ).decode(errors="replace").splitlines()
+        return bool(resolved and resolved[-1].strip().startswith(foreground + "/"))
+
+    def launch_bound_game(self, server: ServerRegion) -> None:
+        # One explicit package on this transport. No monkey or LDPlayer index fallback.
+        out = self._run(
+            "shell", "am", "start", "-a", "android.intent.action.MAIN",
+            "-c", "android.intent.category.LAUNCHER", "-p", ARKNIGHTS_PACKAGES[server], timeout=10
+        )
+        if b"Error:" in out or b"Exception" in out:
+            raise EmulatorError("无法从绑定设备桌面启动指定区服。")
+
+    def game_absent(self, server: ServerRegion) -> bool:
+        """Only a clean 'no process' from this device is evidence of an exit."""
+        self._check_stop()
+        try:
+            proc = subprocess.run(
+                self._adb_cmd("shell", "pidof", ARKNIGHTS_PACKAGES[server]),
+                capture_output=True, timeout=5, creationflags=NO_WINDOW, check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return proc.returncode == 1 and not proc.stdout.strip() and not proc.stderr.strip()
+
     def foreground_package(self) -> str:
         dump = self._run("shell", "dumpsys", "window", "windows", timeout=6)
         text = dump.decode(errors="replace")
@@ -229,7 +263,13 @@ class GenericAdbAdapter(EmulatorAdapter):
         raw = self._run("exec-out", "screencap", "-p", timeout=15.0)
         if not raw:
             raise EmulatorError("ADB screencap returned empty output")
-        return Image.open(io.BytesIO(raw))
+        # Decode here so truncated ADB frames fail as a read, before any input is chosen.
+        try:
+            image = Image.open(io.BytesIO(raw), formats=["PNG"])
+            image.load()
+            return image
+        except (OSError, ValueError, SyntaxError) as exc:
+            raise EmulatorError("设备截图不完整或无法解码。") from exc
 
     def tap_px(self, x: int, y: int) -> None:
         self._run("shell", "input", "tap", str(x), str(y), timeout=10.0)

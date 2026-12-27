@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -37,7 +37,9 @@ from core.automation.actions import probe_account_emulator
 from core.automation.autopilot import AutopilotManager
 from core.automation.continuity import BatchOptions, simulate_strategy
 from core.automation.ledger import Ledger, exclusive_run
+from core.automation.rotation import Mode as RotationMode
 from core.automation.routine_screen import read_routine
+from core.automation.run_reports import Archive
 from core.automation.safety import AutopilotSafetyGuard, SafetyViolationError
 from core.automation.vision import (
     detect_riic_layout,
@@ -51,7 +53,7 @@ from core.config import (
     resolve_config_path,
     save_config,
 )
-from core.planners.monthly_card import confirm_monthly_card_today
+from core.planners.monthly_card import confirm_monthly_card_today, game_date
 from core.planners.operations import (
     AccountOperationsState,
     demo_operations_overview,
@@ -84,6 +86,7 @@ from core.services.overview import (
 )
 from core.services.updates import check_updates
 from server.riic import mount_base
+from server.rotation import RotationTimer
 from server.terminal import mount_terminal, protect_request
 
 SCHEDULER_PREVIEW_TTL = 300
@@ -115,6 +118,7 @@ class AutopilotRunRequest(BaseModel):
     confirm: StrictBool = False
     confirm_spend: StrictBool = False
     confirm_batch: StrictBool = False
+    confirm_rotation: StrictBool = False
 
 
 class ResolveRequest(BaseModel):
@@ -187,6 +191,7 @@ def create_app(
             sky.stop.set()
             if app.state.base_day:
                 app.state.base_day.stop.set()
+            timer.cancel("后台已关闭。")
             autopilot_mgr.shutdown(guard)
             collector.stop()
             if demo_storage:
@@ -250,6 +255,8 @@ def create_app(
     # Do not allow a second request to take over a device, change the target
     # or clear the stop signal before the current request has restored MAA.
     device_lock = threading.Lock()
+    timer = RotationTimer(app.state, device_lock)
+    app.state.rotation_timer = timer
 
     @contextmanager
     def exclusive_device_access() -> Iterator[None]:
@@ -371,8 +378,11 @@ def create_app(
 
     @app.get("/api/config")
     def get_config() -> dict[str, Any]:
+        from core.services.items import MATERIAL_IDS
+
         current: AppConfig = app.state.config
         return {
+            "material_names": list(MATERIAL_IDS),
             "config_path": str(app.state.config_path) if app.state.config_path else None,
             "config": current.model_dump(mode="json"),
         }
@@ -417,6 +427,7 @@ def create_app(
             saved = save_config(payload, target)
             if current != payload:
                 autopilot_mgr.expire_preview()
+                timer.cancel("配置已变更，请重新演练轮换。")
             app.state.scheduler_preview = None
             app.state.config = payload
             app.state.config_path = saved
@@ -505,6 +516,28 @@ def create_app(
     )
     def save_training(account_id: str, edit: training.Edit) -> dict:
         return plan_response(account_id, training.report, edit, save=True)
+
+    @app.get("/api/module-field-options")
+    def module_field_options() -> dict:
+        from core.automation.module_field_plan import catalog
+
+        return {"options": catalog()}
+
+    @app.get("/api/module-stages")
+    def module_stages() -> dict:
+        from core.services.combat_stats import forecasts
+
+        return {"stages": sorted(forecasts())}
+
+    @app.get("/api/module-stages/{code}")
+    def module_stage(code: str) -> dict:
+        from core.services.combat_stats import forecasts
+        from core.services.stage_view import describe
+
+        record = forecasts().get(code.upper())
+        if not record:
+            raise HTTPException(404, "内置资料中没有此关卡。")
+        return describe(record["analysis"])
 
     @app.get("/api/accounts/{account_id}/modules")
     def get_modules(account_id: str) -> dict:
@@ -768,6 +801,7 @@ def create_app(
         save_config(current, target)
         app.state.config = current
         autopilot_mgr.invalidate()
+        timer.cancel("账号策略已变更，请重新演练轮换。")
         app.state.config_path = target
         return {"ok": True, "account_id": account_id, "autopilot": policy.model_dump(mode="json")}
 
@@ -905,17 +939,46 @@ def create_app(
 
     @app.get("/api/autopilot/status")
     def autopilot_status() -> dict[str, Any]:
-        return autopilot_mgr.status(guard, app.state.config, app.state.data_dir)
+        return {**autopilot_mgr.status(guard, app.state.config, app.state.data_dir),
+                "rotation_timer": timer.status()}
+
+    @app.get("/api/autopilot/report")
+    def autopilot_report(day: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")) -> dict:
+        if day:
+            try:
+                date.fromisoformat(day)
+            except ValueError as exc:
+                raise HTTPException(422, "请选择有效的游戏日。") from exc
+        try:
+            monitor = autopilot_mgr.monitor
+            return Archive(app.state.data_dir).report(day or game_date(), monitor.active_id)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "无法读取本地运行报告，请核对操作台账。") from exc
+
+    @app.post("/api/autopilot/rotation/cancel")
+    def cancel_rotation() -> dict[str, Any]:
+        timer.cancel()
+        autopilot_mgr.invalidate()
+        guard.record_audit("rotation_timer", mode="manual", outcome="cancelled")
+        return {"ok": True, "timer": timer.status()}
 
     @app.post("/api/autopilot/simulate")
     def preview_strategy(batch: BatchOptions) -> dict:
         return simulate_strategy(batch)
 
     @app.post("/api/autopilot/dry-run", dependencies=[Depends(require_idle)])
-    def autopilot_dry_run(batch: BatchOptions | None = None) -> dict[str, Any]:
+    def autopilot_dry_run(
+        batch: BatchOptions | None = None, reward_account_id: str | None = None,
+        daily_account_id: str | None = None,
+        rotation: RotationMode | None = None,
+    ) -> dict[str, Any]:
         try:
-            plan = autopilot_mgr.dry_run(app.state.config, app.state.data_dir, guard, batch)
+            plan = autopilot_mgr.dry_run(
+                app.state.config, app.state.data_dir, guard, batch, reward_account_id, daily_account_id, rotation
+            )
         except (OSError, ValueError, sqlite3.Error, RuntimeError) as exc:
+            if rotation == "resume":
+                raise HTTPException(409, "断点不可用。请核对上次提交、配置、日常资源和当日额度。") from exc
             raise HTTPException(409, "无法核对托管记录或生成演练，请检查数据目录。") from exc
         return {"ok": True, "plan": plan}
 
@@ -936,13 +999,15 @@ def create_app(
             def valid() -> bool:
                 return bool(path and path.is_file() and app.state.config == frozen and load_config(path)[0] == frozen)
 
-            autopilot_mgr.start_apply(
+            state = autopilot_mgr.start_apply(
                 app.state.config, app.state.data_dir, guard, plan_id=req.plan_id,
                 confirm=req.confirm, confirm_spend=req.confirm_spend, confirm_batch=req.confirm_batch,
+                confirm_rotation=req.confirm_rotation, arm=timer.arm,
                 release=device_lock.release, valid=valid,
             )
             transferred = True
-            return {"ok": True, "state": "running", "message": "已接收本轮执行请求，请查看核验结果。"}
+            return {"ok": True, "state": state, "message": "已启用定时轮换。" if state == "armed"
+                    else "已接收本轮执行请求，请查看核验结果。"}
         except SafetyViolationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except RuntimeError as exc:
@@ -976,6 +1041,7 @@ def create_app(
         if app.state.base_day:
             app.state.base_day.stop.set()
         app.state.safety_guard.emergency_stop.trigger()
+        timer.cancel("已急停，解除急停不会恢复定时授权。")
         autopilot_mgr.invalidate()
         app.state.scheduler_preview = None
         app.state.safety_guard.record_audit(

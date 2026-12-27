@@ -7,7 +7,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from core.automation.ledger import Ledger
+from core.automation import depot
+from core.automation.daily_policy import DAILY, allowed_items
+from core.automation.ledger import REWARD_TARGETS, Ledger
 from core.config import AccountConfig, AppConfig, EmulatorType, ServerRegion
 from core.planners.monthly_card import BEIJING_TZ, game_date
 from core.services.accounts import read_account_snapshot, read_depot_file
@@ -63,6 +65,7 @@ def _history(folder: Path, snapshot: dict[str, Any], now: datetime) -> dict[str,
 def _access(account: AccountConfig, config: AppConfig, folder: Path, stopped: bool) -> dict:
     policy = account.autopilot
     safety = config.safety
+    daily = policy.daily
     issues = []
     if stopped:
         issues.append("急停生效中，请先检查上一次操作。")
@@ -96,10 +99,29 @@ def _access(account: AccountConfig, config: AppConfig, folder: Path, stopped: bo
             and safety.max_actions_per_run < 5
         ):
             issues.append("每批操作上限不足五次，无法兑换整套黄票。")
+        if daily.credit_shop and (not daily.credit_limit or not allowed_items(daily)):
+            issues.append("信用购买需设置每日额度和未排除的商品名称。")
+        if daily.base_drone and not daily.drone_limit:
+            issues.append("无人机加速已勾选，尚未设置使用额度。")
+        if (daily.material_farm and not daily.by_demand() and not daily.material_stage) or (daily.sanity_clear and not daily.sanity_stage):
+            issues.append("请为已勾选的刷材料和清理智分别指定关卡。")
+        if daily.material_craft and (not daily.craft_lmd_limit or not safety.allow_spend_currency):
+            issues.append("自动合成需要龙门币额度和全局货币支出授权。")
+        if (daily.module_training and {"unlock", "upgrade"}.intersection(daily.module_actions)
+                and (not daily.module_lmd_limit or not safety.allow_spend_currency)):
+            issues.append("模组解锁和升级需要模组龙门币额度和全局货币支出授权。")
+        if (daily.operator_training and {"level", "elite"}.intersection(daily.training_actions)
+                and (not daily.training_lmd_limit or not safety.allow_spend_currency)):
+            issues.append("自动升级和精英化需要养成龙门币额度和全局货币支出授权。")
+        if (daily.annihilation or daily.expiring_medicine or daily.material_farm or daily.sanity_clear or daily.depot_scan or daily.material_craft) and not account.maa_dir:
+            issues.append("日常作战需要本号独立 MAA 目录中的识别模板。")
+        if any((daily.base_collect, daily.base_shift, daily.base_drone, daily.base_clue)) and (
+                tuple(account.emulator.expected_resolution) != (1920,1080) or not account.maa_dir):
+            issues.append("日常基建需 1920×1080 分辨率和本号独立 MAA 目录。")
         if (
-            policy.allow_activity_shop or policy.allow_cert_redeem
+            policy.allow_activity_shop or policy.allow_cert_redeem or daily.credit_shop
         ) and not safety.allow_spend_currency:
-            issues.append("本号勾选了兑换，全局货币支出仍关闭。")
+            issues.append("本号勾选了兑换或购买，全局货币支出仍关闭。")
     names = (
         f"限定 {len(policy.activity_shop_names)} 个名称"
         if policy.activity_shop_names
@@ -112,6 +134,39 @@ def _access(account: AccountConfig, config: AppConfig, folder: Path, stopped: bo
         "spending": safety.allow_spend_currency,
         "limit": safety.max_actions_per_run,
         "rules": [
+            *[
+                {"name": DAILY[step], "selected": getattr(daily, step), "detail": detail}
+                for step, detail in (
+                    ("recruit", f"每日新开 ≤ {daily.recruit_limit} 个 · 保留 {daily.permit_reserve} 张许可"),
+                    ("base_collect", "制造站收货和龙门商法交付（消耗赤金）" if daily.deliver_orders else "仅收取制造站产物"),
+                    ("base_shift", "全基建轮换" if daily.full_rotation else "低心情替换与补空位"),
+                    ("base_drone", f"{daily.drone_product} · 每日 ≤ {daily.drone_limit} 架 · 保留 {daily.drone_reserve} 架"),
+                    ("base_clue", "收取、集齐后放入并开启交流，不赠送"),
+                    ("visit_friends", f"每日最多 {daily.visit_limit} 次"),
+                    ("collect_credit", "每日一次 · 核对余额增量"),
+                    ("credit_shop", f"清单 {len(allowed_items(daily))} 种 · 每日 ≤ {daily.credit_limit} · 保留 {daily.credit_reserve}"),
+                    ("annihilation", f"每周 ≤ {daily.annihilation_limit} 张全权委托卡 · 保留 {daily.sanity_reserve} 理智"),
+                    ("expiring_medicine", f"有效期 ≤ {daily.expiry_hours} 小时 · 每日最多 1 瓶"),
+                    ("depot_scan", "核对培养材料，不作战" if daily.uses_training() else f"核对 {len(daily.material_goals)} 种材料，不作战"),
+                    ("material_farm", f"{'培养目标' if daily.uses_training() else '按需选关' if daily.by_demand() else daily.material_stage or '未选关'} · 每日 ≤ {daily.material_runs} 场 · 保留 {daily.sanity_reserve} 理智"),
+                    ("material_craft", f"每日 ≤ {daily.craft_limit} 件 · 最多 {daily.craft_lmd_limit} 龙门币"),
+                    ("operator_training", f"优先级至 P{daily.training_priority} · 每日 ≤ {daily.training_limit} 步 · 最多 {daily.training_lmd_limit} 龙门币"),
+                    ("module_training", f"优先级至 P{daily.module_priority} · 模组最高 {daily.module_max_level} 级 · 每日 ≤ {daily.module_limit} 步"),
+                    ("sanity_clear", f"{daily.sanity_stage or '未选关'} · 每日 ≤ {daily.sanity_runs} 场 · 保留 {daily.sanity_reserve} 理智"),
+                )
+            ],
+            *[
+                {
+                    "name": name,
+                    "selected": step.removeprefix("claim_") in policy.reward_claims,
+                    "detail": (
+                        f"{policy.reward_event.name} · 至 {policy.reward_event.ends_at.replace('T', ' ')} 北京时间"
+                        if step == "claim_event" and policy.reward_event.configured()
+                        else "本游戏日最多提交一次，需本号 MAA 模板"
+                    ),
+                }
+                for step, name in REWARD_TARGETS.items()
+            ],
             {
                 "name": "活动推图",
                 "selected": policy.allow_event_clear and policy.event_clear_mode != "off",
@@ -169,10 +224,22 @@ def account_briefing(
         for name, op in box.items()
     ]
     policy = account.autopilot
+    materials = None
     try:
-        review = Ledger(data_dir).review(account)
+        ledger = Ledger(data_dir)
+        review = ledger.review(account)
+        receipts = ledger.reward_receipts(account, game_date(now))
+        usage = ledger.daily_usage(account, game_date(now), now) if policy.expected_uid else None
     except (OSError, TypeError, ValueError, sqlite3.Error):
         review = None
+        receipts = None
+        usage = None
+    if policy.daily.material_goals or policy.daily.uses_training():
+        try:
+            materials = depot.view(account, ledger, now)
+        except (OSError, TypeError, ValueError, sqlite3.Error) as exc:
+            materials = {"rows": [], "choice": None, "choices": [], "current_day": False, "at": None,
+                         "source": "待核实", "reason": str(exc) if isinstance(exc, ValueError) else "材料数据读取失败。"}
     try:
         observations = read_progress(account, data_dir, now)
     except ValueError:
@@ -193,6 +260,14 @@ def account_briefing(
         "history": _history(folder, snapshot, now),
         "log": field_log(account.maa_dir, now),
         "review": review,
+        "daily": {"day": game_date(now), "policy": policy.daily.model_dump(), "usage": usage,
+                  "materials": materials},
+        "rewards": {
+            "event": policy.reward_event.model_dump() if "event" in policy.reward_claims else None,
+            "day": game_date(now),
+            "selected": policy.reward_claims,
+            "receipts": receipts,
+        },
         "observations": observations,
         "access": _access(account, config, data_dir, stopped) if config else None,
         "event": policy.event_name,

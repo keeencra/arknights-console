@@ -9,6 +9,7 @@ import { useSkland } from './SklandDesk'
 import { RiicDevice } from './RiicDevice'
 import type { Open } from './Terminal'
 import type {
+  AccountConfigItem,
   HealthResponse,
   ScheduledTasks,
   ScheduleTime,
@@ -29,18 +30,93 @@ function ResetTime({ until }: { until?: string }) {
   </div>
 }
 
+type Policy = AccountConfigItem['autopilot']
+const firstTier = GREEN_CERT_OPTIONS.filter(x => x.id.startsWith('tier1_')).map(x => x.id)
 const GREEN_PRESETS: Record<string, string[]> = {
   off: [],
-  tier1: ['tier1_headhunt', 'tier1_orundum', 'tier1_recruit', 'tier1_lmd', 'tier1_exp'],
-  tier1_tier2: [
-    'tier1_headhunt',
-    'tier1_orundum',
-    'tier1_recruit',
-    'tier2_headhunt',
-    'tier2_orundum',
-    'tier2_t3_materials',
-  ],
+  draws: ['tier1_headhunt', 'tier1_orundum'],
+  permits: ['tier1_headhunt', 'tier1_orundum', 'tier1_recruit'],
+  tier1: firstTier,
+  tier1_tier2: [...firstTier, 'tier2_headhunt', 'tier2_recruit'],
+  materials: [...firstTier, 'tier2_headhunt', 'tier2_recruit', 'tier2_t3_materials'],
   all: GREEN_CERT_OPTIONS.map((x) => x.id),
+}
+
+function lastTier(p: Policy) {
+  return Math.min(p.green_cert_max_tier, p.green_cert_mode === 'tier1' ? 1 : p.green_cert_mode === 'tier1_tier2' ? 2 : 3)
+}
+
+function activeGreen(p: Policy) {
+  return GREEN_CERT_OPTIONS.filter(x => p.green_cert_mode !== 'off' &&
+    Number(x.id[4]) <= lastTier(p) && p.green_cert_items.includes(x.id))
+}
+
+function GreenControls({ p, change }: { p: Policy; change: (p: Policy) => void }) {
+  const tier = lastTier(p)
+  const enabled = p.green_cert_mode !== 'off'
+  const selected = activeGreen(p)
+  const preset = enabled ? Object.keys(GREEN_PRESETS).find(key => {
+    const items = GREEN_PRESETS[key]
+    return items.length && items.length === p.green_cert_items.length &&
+      items.every(id => p.green_cert_items.includes(id)) && Math.max(...items.map(id => Number(id[4]))) === tier
+  }) ?? 'custom' : 'off'
+  function choose(key: string) {
+    const items = key === 'custom' ? [] : GREEN_PRESETS[key]
+    const mode = key === 'off' || key === 'tier1' || key === 'tier1_tier2' || key === 'all' ? key : 'custom'
+    change({ ...p, green_cert_mode: mode, green_cert_items: items,
+      green_cert_max_tier: key === 'custom' || key === 'off' ? tier : Math.max(...items.map(id => Number(id[4]))) })
+  }
+  return <div className="green-controls">
+    <div className="card-head"><h3>绿票 · 兑换范围</h3><span className="tag">{enabled ? '范围内已选 ' + selected.length + ' 类' : '不自动买'}</span></div>
+    <div className="form-grid">
+      <label className="field"><span className="label">绿票商店快捷预设</span>
+        <select className="input" value={preset} onChange={e => choose(e.target.value)}>
+          <option value="off">不自动买</option>
+          <option value="draws">一层只换寻访和合成玉</option>
+          <option value="permits">一层寻访、合成玉和公招</option>
+          <option value="tier1">一层支持品类全选</option>
+          <option value="tier1_tier2">一层全选＋二层寻访和公招</option>
+          <option value="materials">以上再加二层蓝材料</option>
+          <option value="all">一至三层支持品类全选</option>
+          <option value="custom">{preset === 'custom' ? '自定义逐项勾选' : '清空后逐项勾选'}</option>
+        </select></label>
+      <label className="field"><span className="label">最高兑换层</span>
+        <select className="input" value={tier} disabled={!enabled}
+          onChange={e => change({ ...p, green_cert_max_tier: Number(e.target.value), green_cert_mode: 'custom' })}>
+          <option value={1}>只到一层</option><option value={2}>最多到二层</option><option value={3}>最多到三层</option>
+        </select></label>
+      <label className="field"><span className="label">每种商品换多少</span>
+        <select className="input" value={p.green_cert_quantity} disabled={!enabled}
+          onChange={e => change({ ...p, green_cert_quantity: e.target.value as Policy['green_cert_quantity'] })}>
+          <option value="stock">预算内优先换完限量库存</option><option value="single">每种只换一份</option>
+        </select></label>
+      <label className="field"><span className="label">{p.cert_rotation ? '每游戏月' : '每批'}最多几种（0 不限）</span>
+        <input className="input" type="number" min={0} max={100} value={p.green_cert_count_limit} disabled={!enabled}
+          onChange={e => change({ ...p, green_cert_count_limit: Number(e.target.value) })} /></label>
+    </div>
+    {enabled && <>
+      <p className="muted-small">同层同名计一种，只下一单。限量库存无法核实、整单超预算或位于三层时最多换一份。只买已解锁且勾选的商品。</p>
+      <div className="green-tiers">
+        {['一层', '二层', '三层'].map((name, index) => {
+          const outside = index + 1 > tier
+          const options = GREEN_CERT_OPTIONS.filter(x => x.id.startsWith('tier' + (index + 1) + '_'))
+          const count = options.filter(x => p.green_cert_items.includes(x.id)).length
+          return <fieldset key={name} disabled={outside}>
+            <legend>{name} <span>{outside ? '已暂停' : '已选 ' + count + ' / ' + options.length}</span></legend>
+            <div className="form-checks">
+              {options.map(({ id, label }) => <label className="check-row" key={id}>
+                <input type="checkbox" checked={p.green_cert_items.includes(id)}
+                  onChange={e => change({ ...p, green_cert_mode: 'custom', green_cert_max_tier: tier,
+                    green_cert_items: e.target.checked ? [...p.green_cert_items, id] : p.green_cert_items.filter(x => x !== id) })} />
+                {label.split('·')[1]}
+              </label>)}
+            </div>
+          </fieldset>
+        })}
+      </div>
+      {!selected.length && <p className="text-warn">当前层数内没有已选商品。</p>}
+    </>}
+  </div>
 }
 
 interface Props {
@@ -76,12 +152,25 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
   const [recognizing, setRecognizing] = useState(false)
   const demo = health.forced_demo || health.demo_mode || opsData?.mode === 'demo'
 
-  const toggleItem = (list: string[], item: string): string[] =>
-    list.includes(item) ? list.filter((x) => x !== item) : [...list, item]
-
   const saveAll = async () => {
     if (!current || !opsDraft) return
     if (demo || error) return
+    if (policyDraft && (!Number.isInteger(policyDraft.green_cert_count_limit) ||
+        policyDraft.green_cert_count_limit < 0 || policyDraft.green_cert_count_limit > 100)) {
+      setNotice('绿票商品种数请填 0 到 100 的整数。')
+      return
+    }
+    if (policyDraft?.allow_cert_redeem && policyDraft.green_cert_mode !== 'off' &&
+        policyDraft.max_green_spend && !activeGreen(policyDraft).length) {
+      setNotice('请在最高兑换层以内勾选绿票商品，或选择不自动买。')
+      return
+    }
+    if (policyDraft?.cert_rotation && policyDraft.allow_cert_redeem &&
+      policyDraft.yellow_cert_mode === 'off' && (policyDraft.green_cert_mode === 'off' ||
+      !policyDraft.green_cert_items.length || !policyDraft.max_green_spend)) {
+      setNotice('加入轮换前请勾选绿票商品并设置额度，或开启黄票整套兑换。')
+      return
+    }
     setSaving(true)
     setNotice(null)
     try {
@@ -90,7 +179,8 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
         setNotice(failure)
         return
       }
-      const preview = await fetch('/api/autopilot/dry-run', { method: 'POST' })
+      const monthly = policyDraft?.rotate && policyDraft.cert_rotation && policyDraft.allow_cert_redeem
+      const preview = await fetch('/api/autopilot/dry-run' + (monthly ? '?rotation=now' : ''), { method: 'POST' })
       setNotice(preview.ok ? '已保存常驻配置并刷新演练计划，未操作游戏。' : '已保存常驻配置，演练计划刷新失败。')
       await reload()
     } catch {
@@ -249,6 +339,9 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
 
   const { pulls, depot, sss_rewards: rewards, depot_certs: balances } = current.computed
   const yellowCost = 258 + (policyDraft?.yellow_cert_reserve ?? 0)
+  const progress = current.computed.cert_progress
+  const monthly = progress && !('issue' in progress) ? progress : null
+  const paidYellow = policyDraft?.cert_rotation ? monthly?.yellow_spent ?? 0 : 0
   const plannedTickets = opsDraft.plan.extra_tickets
   const withStone = pulls.orundum != null && pulls.originite_prime != null
     ? Math.floor((pulls.orundum + pulls.originite_prime * 180) / 600) + pulls.known_tickets + plannedTickets
@@ -433,10 +526,10 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
           <div className="panel">
             <h3>凭证规划 · 可手动修改</h3>
             <p className="muted-small">仓库记录 · 绿票 {balances.green ?? '未知'} · 黄票 {balances.yellow ?? '未知'} · 红票 {balances.red ?? '未知'}</p>
-            {policyDraft && <p className="muted-small">
-              整套兑换需 258 张黄票，另留 {policyDraft.yellow_cert_reserve} 张。
-              {balances.yellow == null ? '未读到仓库余额。' : balances.yellow < yellowCost
-                ? '按仓库记录还差 ' + (yellowCost - balances.yellow) + ' 张。' : '按仓库记录可保留 ' + (balances.yellow - 258) + ' 张。'}
+            {policyDraft && paidYellow < 258 && <p className="muted-small">
+              {paidYellow ? '剩余档位需 ' + (258 - paidYellow) : '整套兑换需 258'} 张黄票，另留 {policyDraft.yellow_cert_reserve} 张。
+              {balances.yellow == null ? '未读到仓库余额。' : balances.yellow < yellowCost - paidYellow
+                ? '按仓库记录还差 ' + (yellowCost - paidYellow - balances.yellow) + ' 张。' : '按仓库记录可保留 ' + (balances.yellow - 258 + paidYellow) + ' 张。'}
               兑换前仍须核对游戏余额和档位。
             </p>}
             <div className="form-grid">
@@ -531,9 +624,10 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
         </div>
 
         {policyDraft && (
-          <div className="panel" style={{ marginTop: 12 }}>
+          <div className="panel cert-shop" style={{ marginTop: 12 }}>
             <div className="card-head" style={{ marginBottom: 8 }}>
-              <h3>凭证商店自动兑换策略（绿票逐项勾选 + 黄票保底）</h3>
+              <h3>凭证商店 · 自动兑换</h3>
+              <div className="form-checks">
               <label className="check-row" style={{ margin: 0 }}>
                 <input
                   type="checkbox"
@@ -544,37 +638,46 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
                 />
                 <strong>{__LOCAL_EDITION__ ? '演练凭证商品兑换' : '允许托管兑换凭证商品'}</strong>
               </label>
+              <label className="check-row" style={{ margin: 0 }}>
+                <input type="checkbox" checked={policyDraft.cert_rotation}
+                  onChange={e => setPolicyDraft({ ...policyDraft, cert_rotation: e.target.checked })} />
+                加入日常轮换
+              </label>
+              </div>
             </div>
+            {policyDraft.cert_rotation && <>
+              <div className="cert-overview">
+                <div><span className="label">商店周期 · 北京时间</span>
+                  <strong>{monthly?.period || opsDraft.certs.period || '本'} 游戏月</strong>
+                  <p>每月 1 日 04:00 重置</p>
+                  {monthly && <ResetTime until={monthly.resets_at} />}
+                </div>
+                <div><span className="label">绿票 · 本月已用 / 上限</span>
+                  <strong>{monthly?.green_spent ?? '待核实'} / {policyDraft.max_green_spend}</strong>
+                  <p>始终保留 {policyDraft.green_cert_reserve} 绿票</p>
+                  {monthly && <p>本月已兑 {monthly.green_paid.length}{policyDraft.green_cert_count_limit > 0 && ' / ' + policyDraft.green_cert_count_limit} 种，同层同名限一笔</p>}
+                </div>
+                <div><span className="label">黄票 · 五档共 38 抽</span>
+                  <strong>{monthly?.yellow_spent ?? '待核实'} / 258</strong>
+                  <p>{monthly ? '已换 ' + monthly.yellow_pulls + ' 抽 · ' + monthly.yellow_tiers + '/5 档' : '尚无本月回执数据'}</p>
+                  <div className="cert-tiers" aria-label="黄票各档价格">{[10, 18, 40, 70, 120].map((price,i) =>
+                    <span className={monthly && i < monthly.yellow_tiers ? 'paid' : ''} key={price}>
+                      {monthly && i < monthly.yellow_tiers ? '✓ ' : ''}{price}
+                    </span>)}</div>
+                </div>
+              </div>
+              <p className="muted-small">数据来自本号客户端兑换回执，{!monthly ? '本月记录待核实' : monthly.last_receipt
+                ? '最近一笔 ' + formatTime(monthly.last_receipt) : '暂无本月已核实扣款'}。仓库和手填记录仅供规划，实际兑换前检查游戏余额。</p>
+              {progress && 'issue' in progress && <p className="text-warn">{progress.issue}</p>}
+              {monthly?.pending && <p className="text-warn">有扣款待核实，已暂停提交。请先在策略演练与台账中核对。</p>}
+              {monthly?.yellow_manual && <p className="text-warn">黄票含人工确认的扣款，本月不再自动补档。</p>}
+              {(!policyDraft.rotate || !policyDraft.enabled) && <p className="text-warn">请先在设置向导中将本号加入策略演练与日常轮换。</p>}
+              {!policyDraft.allow_cert_redeem && <p className="text-warn">凭证兑换尚未开启，当前不会加入轮换。</p>}
+              <p className="note-line">开启后，轮换、单轮和连续托管共享本月凭证额度。重置后按新月份重新核对，保底和商品清单保持不变。</p>
+            </>}
             <div className="form-grid">
               <label className="field">
-                <span className="label">绿票商店快捷预设</span>
-                <select
-                  className="input"
-                  value={policyDraft.green_cert_mode}
-                  onChange={(e) => {
-                    const mode = e.target.value as
-                      | 'off'
-                      | 'tier1'
-                      | 'tier1_tier2'
-                      | 'all'
-                      | 'custom'
-                    setPolicyDraft({
-                      ...policyDraft,
-                      green_cert_mode: mode,
-                      green_cert_items:
-                        mode in GREEN_PRESETS ? GREEN_PRESETS[mode] : policyDraft.green_cert_items,
-                    })
-                  }}
-                >
-                  <option value="off">不自动买</option>
-                  <option value="tier1">只买一层</option>
-                  <option value="tier1_tier2">一层 + 二层核心（推荐）</option>
-                  <option value="all">全部搬空</option>
-                  <option value="custom">自定义逐项勾选</option>
-                </select>
-              </label>
-              <label className="field">
-                <span className="label">每批绿票支出上限（0 表示不兑换）</span>
+                <span className="label">{policyDraft.cert_rotation ? '每游戏月' : '每批'}绿票上限（0 不兑换）</span>
                 <input className="input" type="number" min={0} max={50000}
                   value={policyDraft.max_green_spend}
                   onChange={e => setPolicyDraft({ ...policyDraft, max_green_spend: Number(e.target.value) })} />
@@ -608,7 +711,7 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
                   }
                 >
                   <option value="off">不自动兑换</option>
-                  <option value="pulls_258">留足保底后用 258 黄票换 38 抽</option>
+                  <option value="pulls_258">保底后 258 黄票换 38 抽</option>
                 </select>
               </label>
               <label className="field">
@@ -630,30 +733,12 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
             </div>
             {policyDraft.yellow_cert_mode === 'pulls_258' && (
               <p className="muted-small">
-                开始兑换前需至少 {258 + policyDraft.yellow_cert_reserve} 黄票，且本批剩余操作额度至少 5 次。
+                首次兑换需要 {yellowCost} 黄票和 5 次提交额度。先留足保底，再逐档核实实付金额。
+                {policyDraft.cert_rotation && monthly && !monthly.yellow_manual && monthly.yellow_tiers > 0 && monthly.yellow_tiers < 5 &&
+                  ' 本月剩余 ' + (5 - monthly.yellow_tiers) + ' 档，续兑需持有至少 ' + (yellowCost - monthly.yellow_spent) + ' 黄票。'}
               </p>
             )}
-            <span className="label" style={{ marginTop: 8 }}>
-              绿票商品逐项勾选（已选 {policyDraft.green_cert_items.length} 项）
-            </span>
-            <div className="form-checks">
-              {GREEN_CERT_OPTIONS.map((opt) => (
-                <label className="check-row" key={opt.id}>
-                  <input
-                    type="checkbox"
-                    checked={policyDraft.green_cert_items.includes(opt.id)}
-                    onChange={() =>
-                      setPolicyDraft({
-                        ...policyDraft,
-                        green_cert_mode: 'custom',
-                        green_cert_items: toggleItem(policyDraft.green_cert_items, opt.id),
-                      })
-                    }
-                  />
-                  {opt.label}
-                </label>
-              ))}
-            </div>
+            <GreenControls p={policyDraft} change={setPolicyDraft} />
           </div>
         )}
       </section>}

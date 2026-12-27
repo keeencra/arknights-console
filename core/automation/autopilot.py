@@ -16,11 +16,31 @@ from pathlib import Path
 from typing import Any
 
 from core.adapters.emulator import Resolution
+from core.automation import (
+    base_policy,
+    cert_policy,
+    checkpoints,
+    daily_policy,
+    depot,
+    event_rotation,
+    material_policy,
+    module_policy,
+    operator_policy,
+    reward_policy,
+    rotation,
+    sanity_policy,
+    training_supply,
+)
 from core.automation.continuity import Batch, BatchOptions, event_scope, extra_actions, freeze_extra
 from core.automation.copilot import validate_job
-from core.automation.ledger import Ledger, exclusive_run, identity
+from core.automation.daily_screen import execute_daily, resources
+from core.automation.ledger import REWARD_TARGETS, Ledger, exclusive_run, identity
+from core.automation.monitor import Monitor
+from core.automation.recovery import Recovery
+from core.automation.rewards import claim_reward, load_templates
 from core.automation.safety import AutopilotSafetyGuard, SafetyViolationError
 from core.automation.session import ActionBlocked, Budget, LiveSession
+from core.automation.startup import Unavailable
 from core.config import AccountConfig, AppConfig, EmulatorType, ServerRegion
 from core.planners.monthly_card import game_date
 
@@ -134,6 +154,46 @@ def _build_account_actions(acc: AccountConfig) -> list[dict[str, Any]]:
                 "spends_currency": False,
             }
         )
+    for step, title in daily_policy.DAILY.items():
+        if getattr(policy.daily, step):
+            combat = step in sanity_policy.COMBAT
+            training = step in (operator_policy.STEP, module_policy.STEP)
+            high_risk = combat or training or step in ("credit_shop", "base_drone", material_policy.CRAFT)
+            medium_risk = step in base_policy.BASE or step == "recruit"
+            if step == material_policy.FARM and policy.daily.by_demand():
+                title = "按干员培养目标刷材料" if policy.daily.uses_training() else "仓库识别与按需刷材料"
+                if policy.daily.material_mode == "modules":
+                    title = "按模组培养目标刷材料"
+            actions.append({
+                "account_id": acc.id,
+                "account_name": acc.name,
+                "step": step,
+                "summary": title,
+                "risk": "high" if high_risk else "medium" if medium_risk else "low",
+                "uses_resources": combat or training or step in ("base_drone", "base_clue", material_policy.CRAFT)
+                or (step == "base_collect" and policy.daily.deliver_orders),
+                "spends_currency": step in ("credit_shop", material_policy.CRAFT)
+                or (step == operator_policy.STEP and bool({"level", "elite"}.intersection(policy.daily.training_actions)))
+                or (step == module_policy.STEP and bool(
+                    {"unlock", "upgrade"}.intersection(policy.daily.module_actions)
+                    or ("mission" in policy.daily.module_actions and policy.daily.module_unlock_kinds)
+                )),
+            })
+    actions.sort(key=lambda row: row["step"] != "annihilation")
+    for step, target in REWARD_TARGETS.items():
+        if step.removeprefix("claim_") in policy.reward_claims:
+            actions.append({
+                "account_id": acc.id,
+                "account_name": acc.name,
+                "step": step,
+                "summary": {
+                    "claim_signin": "游戏内自动签到",
+                    "claim_mail": "收取所有邮件附件",
+                    "claim_event": f"领取活动任务奖励 · {policy.reward_event.name}",
+                }.get(step, f"收集{target}奖励"),
+                "risk": "low",
+                "spends_currency": False,
+            })
     return actions
 
 
@@ -187,7 +247,9 @@ def _targets(account: AccountConfig, step: str, ledger: Ledger, limit: int, *, a
             targets.append(
                 f"绿票上限 {policy.max_green_spend}，至少保留 {policy.green_cert_reserve}"
             )
-            targets.extend(policy.green_cert_items)
+            if not cert_policy.has_green(policy, set()):
+                raise ValueError("绿票商品与允许的最高层不符。")
+            targets.extend(cert_policy.green_targets(policy))
         if policy.yellow_cert_mode == "pulls_258":
             if limit < 5:
                 raise ValueError("黄票整套兑换需要至少五笔操作额度。")
@@ -206,17 +268,57 @@ def _prepare(
     config: AppConfig,
     data_dir: Path,
     batch: BatchOptions | None = None,
+    reward_account_id: str | None = None,
+    daily_account_id: str | None = None,
+    rotation_mode: rotation.Mode | None = None,
+    *, match_modules: bool = False,
 ) -> tuple[dict[str, Any], dict[str, dict[str, bytes]]]:
     ledger = Ledger(data_dir)
     pending = ledger.pending()
     accounts = [a for a in config.active_accounts() if a.autopilot.enabled]
+    timed = rotation_mode == "timed"
+    if rotation_mode and (batch or daily_account_id is not None or reward_account_id is not None):
+        raise ValueError("日常轮换不能与单号或连续计划混用。")
+    if reward_account_id is not None and (
+        batch or not any(a.id == reward_account_id and a.autopilot.reward_claims for a in accounts)
+    ):
+        raise ValueError("单号领奖仅限已加入且勾选领奖的账号，不能与连续托管混用。")
+    if daily_account_id is not None and (
+        batch or reward_account_id is not None or not any(
+            a.id == daily_account_id and (a.autopilot.reward_claims or any(
+                getattr(a.autopilot.daily, k) for k in daily_policy.DAILY
+            )) for a in accounts
+        )
+    ):
+        raise ValueError("单号日常仅限已勾选日常项目的托管账号，不能与其他范围混用。")
+    scope = daily_account_id if daily_account_id is not None else reward_account_id
     planned: list[dict[str, Any]] = []
     jobs: dict[str, dict[str, bytes]] = {}
-    for account in accounts:
+    day = game_date()
+    now = rotation.utc_now()
+    queue = rotation.describe(config, rotation_mode, now) if rotation_mode else None
+    for account in (rotation.members(config) if rotation_mode else accounts):
+        if scope is not None and account.id != scope:
+            continue
         policy = account.autopilot
         serial = account.emulator.adb_endpoint or ""
         extras = extra_actions(account, batch) if batch else []
         regular = [] if batch and batch.strategy == "inspect" else _build_account_actions(account)
+        if reward_account_id is not None:
+            regular = [row for row in regular if row["step"] in REWARD_TARGETS]
+        elif daily_account_id is not None or rotation_mode:
+            rotation_tasks = [r for r in regular if r["step"] == cert_policy.STEP
+                              and rotation_mode and cert_policy.selected(policy)]
+            if rotation_mode and event_rotation.selected(policy):
+                rotation_tasks.extend(event_rotation.actions(account, regular))
+            regular = [row for row in regular if row["step"] in daily_policy.DAILY or row["step"] in REWARD_TARGETS]
+            if rotation_tasks:
+                idx = next((i for i, a in enumerate(regular)
+                            if a["step"] in sanity_policy.STAGES or a["step"] in REWARD_TARGETS), len(regular))
+                regular[idx:idx] = rotation_tasks
+        claimed = ledger.reward_receipts(account, day) if not timed and any(
+            row["step"] in REWARD_TARGETS for row in regular
+        ) else {}
         for row in extras + regular:
             planned.append(row)
             row.update(
@@ -224,6 +326,92 @@ def _prepare(
             )
             code = "blocked"
             try:
+                step = row["step"]
+                if step in REWARD_TARGETS:
+                    reason = reward_policy.preview(policy, row, now, queue["slots"] if timed else None)
+                    if reason or step in claimed:
+                        code = "already_claimed"
+                        raise ValueError(reason or "本游戏日已领过该类奖励，跳过。")
+                if step == cert_policy.STEP and policy.cert_rotation:
+                    reason = cert_policy.preview(account, ledger, row, day, queue["slots"] if timed else None,
+                                                 config.safety.max_actions_per_run)
+                    if reason:
+                        code = "already_claimed"
+                        raise ValueError(reason)
+                if rotation_mode and event_rotation.selected(policy) and step in event_rotation.ROUTED:
+                    reason = event_rotation.route(account, row, ledger, now, queue["slots"] if timed else None)
+                    if reason:
+                        code = "already_claimed"
+                        raise ValueError(reason)
+                if step in daily_policy.DAILY:
+                    # A timed grant must show and bind even actions completed today that
+                    # could become eligible after the next daily/shift/weekly reset.
+                    row["daily_usage"] = daily_policy.usage(None, "", day) if timed else ledger.daily_usage(account, day)
+                    row["targets"] = daily_policy.targets(policy.daily, step, row["daily_usage"])
+                    if not row["targets"]:
+                        code = "already_claimed"
+                        if step == "annihilation":
+                            raise ValueError("本周已达剿灭委托次数上限，跳过。")
+                        if step == "base_collect":
+                            raise ValueError("本班已完成勾选的基建待办，跳过。")
+                        raise ValueError("本游戏日已完成或已达额度，跳过。")
+                if step == module_policy.STEP:
+                    if pending:
+                        raise ValueError("有尚未核实的提交。请先核对游戏内结果。")
+                    if config.demo_mode and (policy.daily.module_unlock_roles or any(r.mode != "proxy" for r in policy.daily.module_routes)):
+                        raise ValueError("演示模式不联网匹配模组作业。")
+                    state = module_policy.prepare(account, data_dir, now, refresh=match_modules, recovery=True)
+                    if state["restore"]:
+                        row.update(targets=[], summary="恢复阿米娅原职业", spends_currency=False, uses_resources=False)
+                    elif not {"unlock", "upgrade"}.intersection(policy.daily.module_actions):
+                        row["spends_currency"] = any(
+                            nav["kind"] in policy.daily.module_unlock_kinds and nav["title"] not in state["opened"]
+                            for nav in state["navigation"].values()
+                        )
+                    row["daily_digest"] = state["digest"]
+                    row["targets"].extend(module_policy.describe(state, policy.daily))
+                    if any(not job.get("complex") for group in state["alternatives"].values() for job in group):
+                        row["targets"].append(
+                            f"每个任务每日最多换 {policy.daily.module_switch_limit} 次。"
+                            + ("明确失败可切换。" if policy.daily.module_switch_failure else "")
+                            + ("进度未变且允许覆盖时可调整作业。" if policy.daily.module_switch_stalled else "")
+                            + "结果不明时不重放。"
+                        )
+                    if (state["copilots"] or state["alternatives"] or state["push_jobs"]) and (
+                        not account.maa_dir or not (Path(account.maa_dir) / "MaaCore.dll").is_file()
+                    ):
+                        raise ValueError("执行 PRTS 或本地生成的作业需要本号独立 MAA 目录中的 MaaCore.dll。")
+                    if not state["jobs"] and not state["restore"]:
+                        code = "already_claimed"
+                        raise ValueError("无可执行的模组步骤，请核对已达目标、练度、任务关卡和授权。")
+                    if not state["restore"] and {"unlock", "upgrade"}.intersection(policy.daily.module_actions) and not policy.daily.module_lmd_limit:
+                        raise ValueError("解锁或升级模组需要设置每日模组龙门币上限。")
+                    if not module_policy.actionable(state, policy.daily, row["daily_usage"]):
+                        code = "already_claimed"
+                        raise ValueError("模组剩余额度不足，或本日作战任务未推进，跳过。")
+                    if not state["templates"]:
+                        raise ValueError("已列出模组计划，执行需要本号独立 MAA 目录中的识别模板。")
+                if step == operator_policy.STEP:
+                    state = operator_policy.prepare(account, data_dir, now)
+                    if not state["jobs"]:
+                        code = "already_claimed"
+                        raise ValueError("没有可执行的培养步骤，请核对已达目标、前置条件与训练室占用。")
+                    row["daily_digest"] = state["digest"]
+                    row["targets"].extend(operator_policy.describe(state))
+                    if row["spends_currency"] and not policy.daily.training_lmd_limit:
+                        raise ValueError("已勾选升级或精英化，请先设置养成龙门币上限。")
+                if material_policy.enabled(policy.daily, step):
+                    try:
+                        supply = training_supply.load(account, data_dir, now)
+                    except training_supply.NoMaterials:
+                        code = "already_claimed"
+                        raise
+                    row["materials"] = depot.view(account, ledger, now, supply)
+                    if step == material_policy.CRAFT and not supply["expand"]:
+                        raise ValueError("请先在常规培养中勾选「展开已知缺口的合成配方」并保存。")
+                    if step == material_policy.FARM and supply and not row["materials"]["choices"]:
+                        code = "already_claimed"
+                        raise ValueError("本号没有可用的培养材料关卡，跳过刷取。请核对掉落表和候选清单。")
                 if config.demo_mode:
                     raise ValueError("演示模式不可操作游戏。")
                 if row["spends_currency"] and not config.safety.allow_spend_currency:
@@ -238,13 +426,15 @@ def _prepare(
                     r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,126}", serial
                 ):
                     raise ValueError("请绑定首页游戏 UID 和明确的 ADB 设备地址。")
+                if rotation_mode:
+                    rotation.validate_binding(account, config)
                 if any(
                     a.id != account.id
                     and (
                         identity(a) == identity(account)
                         or (a.emulator.adb_endpoint or "").casefold() == serial.casefold()
                     )
-                    for a in accounts
+                    for a in (config.active_accounts() if rotation_mode else accounts)
                 ):
                     raise ValueError("多个启用托管的账号共用 UID 或设备，请核对绑定。")
                 w, h = account.emulator.expected_resolution
@@ -252,14 +442,44 @@ def _prepare(
                     raise ValueError("请设置设备实际使用的 16:9 横屏分辨率，最低 1280×720。")
                 if pending:
                     raise ValueError("有尚未核实的提交。请先核对游戏内结果。")
-                if row["step"] == "event_clear" and any(
+                if step in event_rotation.BATTLES and any(
                     not re.fullmatch(r"[A-Z][A-Z0-9]{0,7}-(?:(?:S|EX)-)?[0-9]{1,3}", stage)
                     for stage in policy.event_stages
                 ):
                     raise ValueError("关卡编号无效，请使用普通、EX 或 S 区的完整关卡号。")
                 if batch and (row["step"].startswith("event_") or row["step"] == "activity_shop_redeem"):
                     row["event_scope"] = event_scope(account, datetime.now(UTC))
-                if row["step"] in ("event_scan", "event_farm"):
+                if row.get("cert_months"):
+                    targets = row["targets"]
+                elif rotation_mode and step in event_rotation.BATTLES:
+                    from core.automation.sanity_screen import inputs
+                    targets = row["targets"]
+                    row["daily_digest"], _ = inputs(account, step)
+                elif step in base_policy.BASE:
+                    from core.automation.base_daily import inputs
+                    targets = row["targets"]
+                    row["daily_digest"], *_, total = inputs(account, data_dir, step)
+                    if step == "base_shift" and len(row["daily_usage"]["base"]["rooms"]) >= total:
+                        code = "already_claimed"
+                        raise ValueError("本班所有排班房间均已换班，跳过。")
+                    if total:
+                        targets.append(f"按本号 {total} 间房的布局逐间复核")
+                elif step in (operator_policy.STEP, module_policy.STEP):
+                    targets = row["targets"]
+                elif material_policy.enabled(policy.daily, step):
+                    targets = row["targets"]
+                    row["daily_digest"], _, _ = depot.inputs(account, step, row["materials"]["choices"], supply)
+                elif step in sanity_policy.COMBAT:
+                    from core.automation.sanity_screen import inputs
+                    targets = row["targets"]
+                    row["daily_digest"], _ = inputs(account, step)
+                elif step in daily_policy.DAILY:
+                    targets = row["targets"]
+                    row["daily_digest"], _, _ = resources(account.maa_dir, step)
+                elif step in REWARD_TARGETS:
+                    targets = row["targets"]
+                    row["reward_digest"], _ = load_templates(account.maa_dir, step)
+                elif row["step"] in ("event_scan", "event_farm"):
                     targets = freeze_extra(account, row, ledger, data_dir)
                 else:
                     targets = _targets(account, row["step"], ledger, config.safety.max_actions_per_run,
@@ -284,12 +504,16 @@ def _prepare(
                     raise ValueError("只读模式下仅可演练。")
             except (ValueError, OSError) as exc:
                 row.update(blocked_code=code, blocked_reason=str(exc))
-    now = datetime.now(UTC)
+    if rotation_mode == "resume":
+        planned = checkpoints.preview(ledger, config, planned, queue)
     return {
         "mode": "dry-run",
+        "rotation": queue,
+        "reward_account_id": reward_account_id,
+        "daily_account_id": daily_account_id,
         "batch": batch.model_dump() if batch else None,
         "generated_at": now.isoformat(),
-        "game_date": game_date(now),
+        "game_date": day,
         "plan_id": secrets.token_urlsafe(24),
         "expires_at": (now + timedelta(seconds=PREVIEW_TTL)).isoformat(),
         "read_only_mode": config.safety.read_only_mode,
@@ -301,8 +525,14 @@ def _prepare(
     }, jobs
 
 
-def build_autopilot_plan(config: AppConfig, data_dir: Path, batch: BatchOptions | None = None) -> dict[str, Any]:
-    plan, _ = _prepare(config, data_dir, batch)
+def build_autopilot_plan(
+    config: AppConfig, data_dir: Path, batch: BatchOptions | None = None,
+    reward_account_id: str | None = None,
+    daily_account_id: str | None = None,
+    rotation_mode: rotation.Mode | None = None,
+) -> dict[str, Any]:
+    plan, _ = _prepare(config, data_dir, batch, reward_account_id, daily_account_id, rotation_mode,
+                       match_modules=rotation_mode != "resume")
     report_path = data_dir / "reports" / "autopilot_last_plan.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     # A saved report must never be usable to confirm a running instance's preview.
@@ -314,6 +544,28 @@ def build_autopilot_plan(config: AppConfig, data_dir: Path, batch: BatchOptions 
 
 
 def _executor(step: str) -> Callable[[LiveSession], str]:
+    if step == module_policy.STEP:
+        from core.automation.module_daily import execute
+        return execute
+    if step == operator_policy.STEP:
+        from core.automation.operator_daily import execute
+        return execute
+    if step == material_policy.CRAFT:
+        from core.automation.workshop import execute
+        return execute
+    if step == material_policy.SCAN:
+        return depot.inspect
+    if step in base_policy.BASE:
+        from core.automation.base_daily import execute_base
+        return execute_base
+    if step in sanity_policy.COMBAT:
+        from core.automation.sanity_daily import execute_combat
+        return execute_combat
+    if step in daily_policy.DAILY:
+        return execute_daily
+    if step in REWARD_TARGETS:
+        return claim_reward
+
     from core.automation.battles import (
         event_clear,
         scan_event_progress,
@@ -335,6 +587,7 @@ def _executor(step: str) -> Callable[[LiveSession], str]:
 
 class AutopilotManager:
     def __init__(self) -> None:
+        self.monitor = Monitor()
         self._lock = threading.RLock()
         self._logs: list[dict[str, str]] = []
         self._last_plan: dict[str, Any] | None = None
@@ -343,6 +596,8 @@ class AutopilotManager:
         self._last_error: str | None = None
         self._state = "idle"
         self._current: str | None = None
+        self._current_account: str | None = None
+        self._active_session: LiveSession | None = None
         self._results: list[dict[str, Any]] = []
         self._last_run_at: str | None = None
         self._worker: threading.Thread | None = None
@@ -379,13 +634,16 @@ class AutopilotManager:
     def dry_run(
         self, config: AppConfig, data_dir: Path, guard: AutopilotSafetyGuard,
         batch: BatchOptions | None = None,
+        reward_account_id: str | None = None,
+        daily_account_id: str | None = None,
+        rotation_mode: rotation.Mode | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if self._state == "running":
                 raise RuntimeError("执行尚未结束。")
             self.invalidate()
             snapshot = config.model_copy(deep=True)
-            plan = build_autopilot_plan(snapshot, data_dir, batch)
+            plan = build_autopilot_plan(snapshot, data_dir, batch, reward_account_id, daily_account_id, rotation_mode)
             guard.record_audit(
                 "autopilot_dry_run",
                 mode="dry-run",
@@ -413,6 +671,7 @@ class AutopilotManager:
         confirm: bool,
         confirm_spend: bool,
         confirm_batch: bool,
+        confirm_rotation: bool = False,
     ):
         guard.assert_can_apply()
         if config.demo_mode:
@@ -442,18 +701,29 @@ class AutopilotManager:
         batch = BatchOptions.model_validate(plan["batch"]) if plan.get("batch") else None
         if batch and not confirm_batch:
             raise SafetyViolationError("连续执行须单独确认轮数、时限、调整策略和共享额度。")
+        queue = plan.get("rotation")
+        if queue:
+            if not confirm_rotation:
+                raise SafetyViolationError("请单独确认轮换顺序、启动权限、定时范围和重试次数。")
+            if any(a.get("blocked_reason") and a.get("blocked_code") != "already_claimed" for a in plan["actions"]):
+                raise RuntimeError("轮换存在未通过检查的账号或任务，请调整后重新演练。")
+            if queue["mode"] == "timed" and (not queue["slots"] or
+                    datetime.fromisoformat(queue["slots"][0]) <= rotation.utc_now()):
+                raise RuntimeError("未选择未来时间或首个时点已过，请重新演练。")
         if (
             any(
-                (a["spends_currency"] or a["step"] in ("sss_delegate", "event_farm"))
+                (a["spends_currency"] or a.get("uses_resources") or a["step"] in ("sss_delegate", "event_farm", "recruit"))
                 and not a.get("blocked_reason")
                 for a in plan["actions"]
             )
             and not confirm_spend
         ):
-            raise SafetyViolationError("本次涉及补货理智、代币、凭证或代理卡，请单独确认消耗。")
+            raise SafetyViolationError("本次涉及理智、理智药、委托卡、代币、凭证、代理卡、招聘许可、信用、龙门币、作战记录、养成材料、模组数据块、数据增补条与增补仪、合成原料、赤金、无人机或线索，请单独确认消耗。")
         self.invalidate()
-        fresh, jobs = _prepare(config, data_dir, batch)
-        if fresh["actions"] != plan["actions"] or plan["game_date"] != fresh["game_date"]:
+        fresh, jobs = _prepare(config, data_dir, batch, plan["reward_account_id"], plan["daily_account_id"],
+                               queue["mode"] if queue else None)
+        if (fresh["actions"] != plan["actions"] or plan["game_date"] != fresh["game_date"]
+                or queue and queue["mode"] == "resume" and fresh["rotation"] != queue):
             raise RuntimeError("作业、关卡进度、游戏日期或待核实记录已变化，请重新演练。")
         return plan, jobs
 
@@ -467,14 +737,17 @@ class AutopilotManager:
         confirm: bool = False,
         confirm_spend: bool = False,
         confirm_batch: bool = False,
+        confirm_rotation: bool = False,
+        arm: Callable | None = None,
         valid: Callable[[], bool] | None = None,
         release: Callable[[], None],
-    ) -> None:
+    ) -> str:
         with self._lock:
             if self._state == "running":
                 raise RuntimeError("正在执行，不能重复提交。")
             try:
-                plan, jobs = self._confirm(config, data_dir, guard, plan_id, confirm, confirm_spend, confirm_batch)
+                plan, jobs = self._confirm(config, data_dir, guard, plan_id, confirm, confirm_spend,
+                                           confirm_batch, confirm_rotation)
             except (SafetyViolationError, RuntimeError) as exc:
                 self._last_error = str(exc)
                 self._state = "not_executed"
@@ -486,23 +759,48 @@ class AutopilotManager:
                     detail={"reason": str(exc), "executed": 0},
                 )
                 raise
-            self._results = []
-            self._batch = None
-            self._finish.clear()
-            self._last_error = None
-            self._last_run_at = datetime.now(UTC).isoformat()
-            self._worker = threading.Thread(
-                target=self._execute,
-                daemon=False,
-                args=(config.model_copy(deep=True), data_dir, guard, plan, jobs, release, valid),
-                name="ark-console-autopilot",
-            )
-            self._state = "running"
-            try:
-                self._worker.start()
-            except Exception:
-                self._state = "failed"
-                raise
+            if plan.get("rotation") and plan["rotation"]["mode"] == "timed":
+                if not arm or not valid or not valid():
+                    raise RuntimeError("尚未保存计划或配置已变化。")
+                arm(config.model_copy(deep=True), plan, valid)
+                self._log("info", "已确认定时轮换，等待首个北京时间时点。")
+                release()
+                return "armed"
+            self._start(config, data_dir, guard, plan, jobs, release, valid)
+            return "running"
+
+    def start_due(self, config, data_dir, guard, approved, slot, release, valid):
+        with self._lock:
+            guard.assert_can_apply()
+            if not valid() or config.demo_mode or self._state == "running":
+                raise RuntimeError("定时授权或运行状态已变化。")
+            plan, jobs = _prepare(config, data_dir, rotation_mode="now")
+            rotation.check_due(approved, plan, slot)
+            plan["slot"] = slot
+            self.invalidate()
+            self._log("info", f"到达定时轮换时点 {slot}，已按当前回执重算额度。")
+            self._start(config, data_dir, guard, plan, jobs, release, valid)
+
+    def _start(self, config, data_dir, guard, plan, jobs, release, valid):
+        self._results = []
+        self._batch = None
+        self._finish.clear()
+        self._last_error = None
+        self._last_run_at = datetime.now(UTC).isoformat()
+        self._worker = threading.Thread(
+            target=self._execute,
+            daemon=False,
+            args=(config.model_copy(deep=True), data_dir, guard, plan, jobs, release, valid),
+            name="ark-console-autopilot",
+        )
+        self._state = "running"
+        self.monitor.start(data_dir, plan, self._last_run_at)
+        try:
+            self._worker.start()
+        except Exception:
+            self._state = "failed"
+            self.monitor.finish(config, self._state)
+            raise
 
     def _record(
         self,
@@ -512,6 +810,7 @@ class AutopilotManager:
         message: str,
         count: int,
         pending_id: str | None = None,
+        issue: str | None = None,
     ) -> None:
         result = {
             "account_id": row["account_id"],
@@ -525,6 +824,9 @@ class AutopilotManager:
             if self._batch:
                 result["round"] = self._batch["round"]
             self._results.append(result)
+            self.monitor.record(result, issue or ("startup" if self._current == "startup" else None))
+            self._active_session = None
+            self._current_account = self._current = None
             self._log(
                 "info" if outcome == "verified" else "warn", f"[{row['account_name']}] {message}"
             )
@@ -544,8 +846,14 @@ class AutopilotManager:
         budget = Budget(config.safety.max_actions_per_run)
         accounts = {a.id: a for a in config.active_accounts()}
         sessions: dict[str, LiveSession] = {}
+        unavailable: set[str] = set()
         state, error = "failed", None
         batch = None
+
+        def check_daily() -> None:
+            if not valid or not valid() or game_date() != plan["game_date"]:
+                raise ActionBlocked("执行授权或游戏日已变化，请重新演练。")
+
         try:
             if plan.get("batch"):
                 if not valid:
@@ -557,31 +865,98 @@ class AutopilotManager:
             with exclusive_run([accounts[k] for k in eligible], data_dir):
                 if ledger.pending():
                     raise ActionBlocked("上次提交尚未核实，请先核对。")
+                if plan.get("slot"):
+                    check_daily()
+                    if not ledger.claim_rotation(plan["slot"], rotation.members(config)):
+                        raise ActionBlocked("该时段已被领取，不重复执行。")
+                checkpoint = None
+                if plan.get("rotation") and config.rotation.resume_tasks:
+                    check_daily()
+                    checkpoint = checkpoints.Writer(ledger, config, plan, budget)
+                    if plan["rotation"]["mode"] == "resume":
+                        self._log("info", f"已从轮换断点恢复，原批次剩余 {budget.remaining} 次提交。")
+                elif plan.get("rotation") and ledger.rotation_checkpoint():
+                    ledger.save_rotation_checkpoint(None)
                 schedule = batch.schedule(accounts, sessions, budget) if batch else plan["actions"]
                 for row in schedule:
                     if row.get("blocked_reason"):
-                        self._record(row, guard, "blocked", row["blocked_reason"], 0)
+                        outcome = "already_claimed" if row["blocked_code"] == "already_claimed" else "blocked"
+                        self._record(row, guard, outcome, row["blocked_reason"], 0)
                         continue
                     if not budget.remaining:
-                        self._record(row, guard, "skipped", "已达到本轮执行上限。", 0)
+                        self._record(row, guard, "skipped", "已达到本轮执行上限。", 0, issue="budget")
                         continue
                     key, step = row["account_id"], row["step"]
+                    if key in unavailable:
+                        self._record(row, guard, "skipped", "本号连接失败，跳过剩余日常。", 0, issue="offline")
+                        continue
                     with self._lock:
-                        self._current = step
+                        self._current_account = key
+                        self._current = "startup" if plan.get("rotation") and key not in sessions else step
+                        self.monitor.step()
                     session = None
                     try:
                         guard.assert_can_apply(spends_currency=row["spends_currency"])
                         if game_date() != plan["game_date"]:
                             raise ActionBlocked("已进入新的游戏日，请重新演练。")
+                        if step == "claim_event" and not reward_policy.active(
+                            accounts[key].autopilot.reward_event, rotation.utc_now()
+                        ):
+                            if checkpoint:
+                                checkpoint.complete(row)
+                            self._record(row, guard, "observed", "已过领奖截止时间，未进入活动。", 0)
+                            continue
+
+                        def authorize_daily(item=row, account=accounts[key]):
+                            check_daily()
+                            if item.get("cert_months"):
+                                guard.assert_can_apply(spends_currency=True)
+                                if item["cert_months"][0]["period"] != game_date()[:7]:
+                                    raise ActionBlocked("凭证商店已重置，请重新演练。")
+                            if item.get("event_window") and not event_rotation.eligible(
+                                account.autopilot, item["step"], rotation.utc_now(), item["sold_out"]
+                            ):
+                                raise ActionBlocked("活动时段已切换，本轮不追加新任务，请重新演练。")
+
+                        if row.get("event_window"):
+                            authorize_daily()
+                            if not event_rotation.eligible(accounts[key].autopilot, step, rotation.utc_now(),
+                                                           ledger.event_usage(accounts[key])["sold_out"]):
+                                raise ActionBlocked("本期售罄状态已变化，请重新演练。")
                         if key not in sessions:
+                            startup = Recovery(
+                                config.rotation, check_daily,
+                                lambda delay, account_id=key: self.monitor.retry(account_id, delay),
+                                lambda kind, account_id=key: self.monitor.incident(
+                                    account_id, self._current or "startup", kind
+                                ),
+                            ) if plan.get("rotation") else None
+                            if startup:
+                                self._log("info", f"[{row['account_name']}] 开始核对轮换设备和登录状态。")
                             sessions[key] = LiveSession(
                                 accounts[key],
                                 guard,
                                 ledger,
                                 budget,
                                 lambda msg: self._log("info", msg),
+                                **({"prepare": startup.prepare} if startup else {}),
                             )
+                            if startup:
+                                sessions[key].read_retry = startup.retry
+                                with self._lock:
+                                    self._current = step
+                                    self.monitor.step()
                         session = sessions[key]
+                        session.step = step
+                        session.verified_count = 0
+                        with self._lock:
+                            self._active_session = session
+                        session.finish_requested = self._finish.is_set if batch else lambda: False
+                        session.reward_digest = row.get("reward_digest", "")
+                        session.daily_digest = row.get("daily_digest", "")
+                        session.rotation_event = row if row.get("event_window") and step in event_rotation.STEPS else None
+                        session.cert_month = row["cert_months"][0] if row.get("cert_months") else None
+                        session.base_period = row["daily_usage"]["base"]["period"] if step in base_policy.BASE else ""
                         if batch:
                             session.authorize = lambda acc=accounts[key], item=row: batch.check_row(acc, item)
                             session.first_only = step == "event_clear" and batch.options.strategy == "progress"
@@ -589,14 +964,21 @@ class AutopilotManager:
                             session.authorize()
                             guard.record_audit("autopilot_decision", mode="apply", outcome="selected",
                                                detail=batch.decisions[-1])
-                        session.step = step
-                        session.verified_count = 0
+                        elif plan.get("rotation") or step in REWARD_TARGETS or step in daily_policy.DAILY or session.cert_month:
+                            session.authorize = authorize_daily
+                            session.authorize()
                         session.stages = row["targets"] if step in ("event_clear", "event_farm") else []
                         session.jobs = jobs.get(key, {})
-                        message = _executor(step)(session)
+                        executor = _executor(step)
+                        message = (session.recovery.execute(session, executor)
+                                   if plan.get("rotation") else executor(session))
                         if session.pending:
                             raise ActionBlocked("动作已提交，未取得可核实结果。")
-                        if session.shop_cleared and step == "activity_shop_redeem":
+                        if session.shop_cleared and step == event_rotation.SHOP and session.rotation_event:
+                            ledger.mark_sold_out(session.account)
+                            message += (" 下轮恢复常规刷图。" if session.account.autopilot.post_shop_clear_action
+                                        == "restore_normal" else " 关卡关闭前继续活动刷图。")
+                        elif session.shop_cleared and step == "activity_shop_redeem":
                             message += " 已核实搬空，" + (
                                 "建议切回常驻。"
                                 if session.account.autopilot.post_shop_clear_action
@@ -604,11 +986,28 @@ class AutopilotManager:
                                 else "建议继续刷活动材料。"
                             )
                         count = session.verified_count
-                        outcome = "verified" if count else ("observed" if step in ("event_scan", "sss_scan") else "skipped")
+                        observed = (step in ("event_scan", "sss_scan") or step in REWARD_TARGETS
+                                    or step in daily_policy.DAILY or bool(session.rotation_event or session.cert_month))
+                        outcome = "verified" if count else ("observed" if observed else "skipped")
+                        if step == module_policy.STEP and session.module_failure:
+                            outcome = "partial"
                         if step == "event_clear" and 0 < count < len(session.stages):
                             outcome = "partial"
-                            message += " 已到本轮执行上限，剩余关卡未执行。"
+                            message += " 剩余关卡未执行。"
+                        if (session.rotation_event and step == "event_farm"
+                                and not budget.remaining and count < row["farm_runs"]):
+                            outcome = "partial"
+                            message += " 本轮提交额度已用尽。"
+                        if checkpoint and outcome in ("observed", "verified"):
+                            checkpoint.complete(row)
                         self._record(row, guard, outcome, message, count)
+                    except Unavailable as exc:
+                        if ledger.pending() or guard.emergency_stop.is_triggered:
+                            raise
+                        check_daily()
+                        unavailable.add(key)
+                        count = session.verified_count if session else 0
+                        self._record(row, guard, "partial" if count else "skipped", str(exc), count, issue="offline")
                     except Exception as exc:
                         count = session.verified_count if session else 0
                         outcome = (
@@ -635,7 +1034,7 @@ class AutopilotManager:
                         raise
             state = (
                 "completed"
-                if self._results and all(r["outcome"] in ("verified", "observed") for r in self._results)
+                if self._results and all(r["outcome"] in ("verified", "observed", "already_claimed") for r in self._results)
                 else (
                     "partial" if any(r["verified_count"] for r in self._results) else "not_executed"
                 )
@@ -659,7 +1058,7 @@ class AutopilotManager:
                     batch.reason = error or batch.reason
                     batch.report(budget)
                 for row in ([] if batch else plan["actions"][len(self._results) :]):
-                    self._record(row, guard, "skipped", "前序任务中断，未继续执行。", 0)
+                    self._record(row, guard, "skipped", "前序任务中断，未继续执行。", 0, issue="interrupted")
                 guard.record_audit(
                     "autopilot_run",
                     mode="apply",
@@ -674,6 +1073,9 @@ class AutopilotManager:
             finally:
                 with self._lock:
                     self._state, self._last_error, self._current = state, error, None
+                    self._current_account = None
+                    self._active_session = None
+                    self.monitor.finish(config, state)
                 release()
 
     def resolve(
@@ -727,6 +1129,12 @@ class AutopilotManager:
                 "last_plan": self._last_plan,
                 "logs": self._logs.copy(),
                 "current_step": self._current,
+                "current_account": self._current_account,
+                "checkpoint": None if state == "running" else checkpoints.status(Ledger(data_dir), config),
+                "monitor": self.monitor.status(
+                    data_dir, self._active_session.verified_count if self._active_session else 0,
+                    bool(self._active_session and self._active_session.pending),
+                ),
                 "batch": self._batch,
                 "results": self._results.copy(),
                 "pending": pending,

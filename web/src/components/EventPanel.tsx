@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { saveOperations, useOperations } from './useOperations'
 import { ACTIVITY_SHOP_OPTIONS } from './policyOptions'
 import ShopComparison from './ShopComparison'
+import { EventRotationSettings, eventError } from './EventRotationSettings'
 import { formatTime } from './DataSource'
 import type {
   HealthResponse,
@@ -95,6 +96,11 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
       setNotice('最多填写 80 个关卡编号，用逗号或空格分隔。例如 AB-1、AB-EX-1、AB-S-1。')
       return
     }
+    const issue = policyDraft && eventError(policyDraft, stages)
+    if (issue) {
+      setNotice(issue)
+      return
+    }
     setSaving(true)
     setNotice(null)
     try {
@@ -110,7 +116,8 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
         setNotice(failure)
         return
       }
-      const preview = await fetch('/api/autopilot/dry-run', { method: 'POST' })
+      const rotate = policyDraft?.rotate && policyDraft.event_rotation.enabled
+      const preview = await fetch('/api/autopilot/dry-run' + (rotate ? '?rotation=now' : ''), { method: 'POST' })
       setNotice(preview.ok ? '已保存活动配置并刷新演练计划，未操作游戏。' : '已保存活动配置，演练计划刷新失败。')
       await reload()
       setStageText(null)
@@ -407,7 +414,7 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
                 </label>
                 {policyDraft.event_clear_mode === 'daily_cap' && (
                   <label className="field">
-                    <span className="label">每日最多推图关数</span>
+                    <span className="label">每日活动作战上限（推图与刷材料合计）</span>
                     <input
                       className="input"
                       type="number"
@@ -464,6 +471,8 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
               </details>
             </div>
 
+            <EventRotationSettings policy={policyDraft} update={setPolicyDraft} preset={demo ? undefined : plan} />
+
             <div className="panel" style={{ marginTop: 12 }}>
               <div className="card-head" style={{ marginBottom: 8 }}>
                 <h3>3. 活动商店与仓库对照</h3>
@@ -490,7 +499,7 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
                     onChange={e => setPolicyDraft({ ...policyDraft, activity_shop_name: e.target.value })} />
                 </label>
                 <label className="field">
-                  <span className="label">每批活动代币支出上限（0 表示不兑换）</span>
+                  <span className="label">活动币上限（轮换按游戏日，其他计划按批，0 不兑换）</span>
                   <input className="input" type="number" min={0} max={1000000}
                     value={policyDraft.max_event_spend}
                     onChange={e => setPolicyDraft({ ...policyDraft, max_event_spend: Number(e.target.value) })} />
@@ -521,7 +530,7 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
                   </select>
                 </label>
                 <label className="field">
-                  <span className="label">搬空后的理智安排（仅建议，不改动 MAA）</span>
+                  <span className="label">核实全店售罄后的安排（轮换生效，其他计划仅建议）</span>
                   <select
                     className="input"
                     value={policyDraft.post_shop_clear_action}
@@ -534,7 +543,7 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
                       })
                     }
                   >
-                    <option value="restore_normal">切回常驻补货 / 1-7 搓玉</option>
+                    <option value="restore_normal">下轮恢复原常规刷图计划</option>
                     <option value="keep_farming_event">继续刷活动材料关</option>
                   </select>
                 </label>

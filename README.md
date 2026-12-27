@@ -2,6 +2,8 @@
 
 从 MAA 导入干员和仓库，算清一个培养目标还差哪些材料，排好下一班基建人员。支持多个独立档案，日常规划在 Windows 本机完成。
 
+**[v0.1.3 源码进度](CHANGELOG.md)**　在「模组培养」查看 592 关路线与波次，在「策略演练与台账」按账号核对日常计划。Windows 本地版仅提供托管演练，主动执行仅限开发版。
+
 ## [v0.1.2 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.2) · Windows 10 / 11 x64
 
 **[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/8a32daccc2ed)**
@@ -50,7 +52,7 @@
 
 - **[森空岛](docs/USER_GUIDE.md#森空岛)**　扫码授权后按角色读取快照，查看心情、房间与更新时间。默认手动刷新。
 - **[可露希尔基建终端](docs/USER_GUIDE.md#可露希尔基建终端)**　自行决定是否提交练度文件，在外站求解后把班表导回本机。可独立于森空岛使用。
-- **[PRTS 作业查询](docs/USER_GUIDE.md#prts-作业查询)**　手动联网查找关卡作业，在本机比对干员、技能和模组。
+- **[PRTS 作业查询](docs/USER_GUIDE.md#prts-作业查询)**　手动联网查找作业，也可为[模组任务](docs/LOCAL_FEATURES.md#按目标自动培养模组)开启演练时自动匹配。干员与技能比对在本机完成。
 
 ## 正式版的操作范围
 

@@ -12,6 +12,7 @@ from core.automation.session import ActionBlocked, Frame, LiveSession, event_lab
 from core.services.game_progress import recognize
 
 _STAGE = re.compile(r"(?<![A-Z0-9-])[A-Z][A-Z0-9]{0,7}-(?:EX-|S-)?[0-9]{1,3}(?![A-Z0-9#-])")
+_BATTLE_CODE = re.compile(r"(?<![A-Z0-9-])(?:[A-Z0-9]{1,8}-(?:EX-|HX-|S-|TR-)?[0-9]{1,3}|PR-[A-D]-[12])(?![A-Z0-9#-])")
 _STOP_WORDS = (
     "理智不足",
     "恢复理智",
@@ -37,9 +38,11 @@ _SECTIONS = {
 }
 
 
-def _capture(session: LiveSession) -> Frame:
+def _capture(session: LiveSession, *, allow_defeat=False) -> Frame:
     frame = session.capture()
     for reason in _STOP_WORDS:
+        if allow_defeat and reason == "作战失败":
+            continue
         if reason in frame.text:
             raise ActionBlocked(f"发现「{reason}」，停止操作，不确认任何恢复或重试提示。")
     return frame
@@ -71,7 +74,10 @@ def _terminal(session: LiveSession) -> Frame:
     home = session.home()
     session.tap(home, *terminal_button(home), wait=2.5)
     frame = _capture(session)
-    if not any(word in frame.text for word in ("常态事务", "主题曲", "资源收集", "活动已开放")):
+    markers = ("常态事务", "主题曲", "资源收集", "活动已开放")
+    if getattr(session, "step", None) == "module_training":
+        markers += ("曲谱", "插曲", "别传")
+    if not any(word in frame.text for word in markers):
         raise ActionBlocked("未确认游戏终端页。")
     if hasattr(session, "observe_progress") and "剿灭" in frame.text:
         counter = recognize(frame.lines).get("annihilation")
@@ -128,14 +134,14 @@ def _check_detail(frame: Frame, stage: str) -> None:
         code
         for row in frame.lines
         if row["x"] >= w * 0.58 and row["y"] <= h * 0.30
-        for code in _STAGE.findall(_norm(row["text"]))
+        for code in _BATTLE_CODE.findall(_norm(row["text"]))
     }
     if codes != {stage} or "开始行动" not in frame.text:
         raise ActionBlocked(f"未能唯一核对 {stage} 的详情标题及开始按钮。")
     # The bottom button names the mode the game would switch TO.
     if _locate(frame, ("普通模式",), lower=0.74) or "突袭条件" in frame.text:
         raise ActionBlocked("当前可能是突袭难度，本次仅允许普通难度。")
-    if _tier(stage) != "normal" and not _locate(frame, ("突袭模式",), lower=0.74):
+    if (_tier(stage) != "normal" or "-HX-" in stage) and not _locate(frame, ("突袭模式",), lower=0.74):
         raise ActionBlocked(f"未确认 {stage} 的普通难度。")
 
 
@@ -191,7 +197,12 @@ def _proxy_checked(frame: Frame) -> bool:
 
 def _single_run(frame: Frame) -> None:
     modes = r"(?:连续代理|连续作战|代理次数|代理指挥|行动次数|连续行动)"
-    prompt = _norm(frame.text)
+    # OCR order can put the top-right sanity counter immediately after the proxy label.
+    prompt = "".join(
+        _norm(row["text"]) for row in frame.lines
+        if not (row["x"] >= 0.80 * frame.image.width and row["y"] < 0.12 * frame.image.height
+                and re.fullmatch(r"(?:理智)?[0-9]{1,3}/[0-9]{1,3}", _norm(row["text"])))
+    )
     if re.search(rf"{modes}[:×X*]?(?:[2-9]|\d{{2,}})|(?:[2-9]|\d{{2,}})次{modes}", prompt):
         raise ActionBlocked("检测到多次代理，请先切回单次代理。")
 
@@ -204,7 +215,7 @@ def _copilot_detail(frame: Frame, stage: str) -> None:
         raise ActionBlocked("当前已勾选代理，请取消后再使用首通作业。")
 
 
-def _proxy(session: LiveSession, frame: Frame, stage: str) -> None:
+def proxy_ready(session: LiveSession, frame: Frame, stage: str) -> Frame:
     for attempt in range(2):
         _check_detail(frame, stage)
         if any(
@@ -219,15 +230,23 @@ def _proxy(session: LiveSession, frame: Frame, stage: str) -> None:
         session.tap(frame, *proxy)
         frame = _capture(session)
     _single_run(frame)
+    return frame
+
+
+def locked_squad(session: LiveSession, frame: Frame, stage: str) -> tuple[Frame, tuple[int, int]]:
     session.tap(frame, *_button(frame, "开始行动", lower=0.80, right=0.67), wait=2)
     team = _capture(session)
     if "本次行动配置不可更改" not in team.text or "快捷编队" in team.text:
         raise ActionBlocked("未进入锁定的代理编队，拒绝开始战斗。")
     _single_run(team)
-    codes = {code for row in team.lines for code in _STAGE.findall(_norm(row["text"]))}
+    codes = {code for row in team.lines for code in _BATTLE_CODE.findall(_norm(row["text"]))}
     if codes and codes != {stage}:
         raise ActionBlocked("代理编队的关卡编号不符。")
-    go = _button(team, "开始行动", "开始", lower=0.50, right=0.65)
+    return team, _button(team, "开始行动", "开始", lower=0.50, right=0.65)
+
+
+def _proxy(session: LiveSession, frame: Frame, stage: str) -> None:
+    team, go = locked_squad(session, proxy_ready(session, frame, stage), stage)
     session.begin(stage, {"method": "auto_deploy", "difficulty": "normal"})
     session.tap(team, *go, wait=4)
 
@@ -248,9 +267,11 @@ def _three_stars(image: Image.Image) -> bool:
     )
 
 
-def _settle(session: LiveSession, stage: str) -> None:
+def three_star_result(session: LiveSession, stage: str, *, allow_defeat=False) -> Frame:
     for _ in range(60):
-        frame = _capture(session)
+        frame = _capture(session,allow_defeat=True) if allow_defeat else _capture(session)
+        if allow_defeat and "作战失败" in frame.text:
+            return frame
         if any(
             word in _norm(frame.text)
             for word in ("行动结束", "作战完成", "MISSIONRESULTS", "可以使用代理指挥")
@@ -260,7 +281,7 @@ def _settle(session: LiveSession, stage: str) -> None:
                 code
                 for row in frame.lines
                 if row["x"] < w * 0.50 and row["y"] < h * 0.35
-                for code in _STAGE.findall(_norm(row["text"]))
+                for code in _BATTLE_CODE.findall(_norm(row["text"]))
             }
             if (
                 codes != {stage}
@@ -268,13 +289,66 @@ def _settle(session: LiveSession, stage: str) -> None:
                 or not _three_stars(frame.image)
             ):
                 raise ActionBlocked(f"{stage} 结算标题或三星标记不符，请人工核实。")
-            session.verified({"stage": stage, "stars": 3, "difficulty": "normal"})
-            session.tap(frame, w // 2, h // 2, wait=2)
-            return
+            return frame
         if "开始行动" in frame.text and "代理指挥" in frame.text:
             raise ActionBlocked("战斗已返回关卡页但未确认结算。")
         session.wait(8)
     raise ActionBlocked(f"{stage} 等待结算超时。")
+
+
+def _settle(session: LiveSession, stage: str) -> None:
+    frame = three_star_result(session, stage)
+    session.verified({"stage": stage, "stars": 3, "difficulty": "normal"})
+    session.tap(frame, frame.image.width // 2, frame.image.height // 2, wait=2)
+
+
+def _rotation_battle(session: LiveSession, detail: Frame, stage: str) -> bool:
+    """Require the same single-run and reserve checks as the daily sanity planner."""
+    from core.automation.sanity_policy import affordable
+    from core.automation.sanity_screen import CombatScreen, inputs, verify_detail
+
+    digest, templates = inputs(session.account, session.step)
+    if digest != session.daily_digest:
+        raise ActionBlocked("活动理智识别模板已变化，请重新演练。")
+    policy = session.account.autopilot
+    page = CombatScreen(detail, templates)
+    verify_detail(page, stage)
+    before, capacity = page.sanity()
+    cost = page.cost()
+    if cost > policy.daily.sanity_cost_limit:
+        raise ActionBlocked("活动关卡理智费用超过单次上限。")
+    if not affordable(policy.daily, session.step, before, cost):
+        return False
+
+    def recheck(frame):
+        fresh = CombatScreen(frame, templates)
+        verify_detail(fresh, stage)
+        if fresh.sanity() != (before, capacity) or fresh.cost() != cost:
+            raise ActionBlocked("活动关卡的理智或费用发生变化。")
+        return fresh
+
+    if policy.copilot_dir and session.step == "event_clear":
+        if stage not in session.jobs:
+            raise ActionBlocked("缺少已演练的活动作业。")
+        _copilot_detail(detail, stage)
+        run_copilot(session, stage, lambda: _copilot_detail(recheck(_capture(session)).frame, stage))
+    else:
+        ready = recheck(proxy_ready(session, detail, stage))
+        ready.single((925, 555, 1065, 640), r"[×X*]?1次?", "单次代理倍率")
+        team, go = locked_squad(session, ready.frame, stage)
+        CombatScreen(team, templates).check_bill(before, capacity, cost)
+        session.begin(stage, {"method": "auto_deploy", "difficulty": "normal",
+                              "before": before, "cost": cost, "quantity": 1})
+        session.tap(team, *go, wait=4)
+    result = three_star_result(session, stage)
+    session.tap(result, result.image.width // 2, result.image.height // 2, wait=2)
+    after = CombatScreen(_capture(session), templates)
+    verify_detail(after, stage)
+    if after.cost() != cost or after.sanity() != (before - cost, capacity):
+        raise ActionBlocked("活动作战后理智差额或单场费用不符，待人工核实。")
+    session.verified({"stage": stage, "stars": 3, "difficulty": "normal",
+                      "before": before, "after": before - cost, "cost": cost, "quantity": 1})
+    return True
 
 
 def event_clear(session: LiveSession) -> str:
@@ -286,11 +360,27 @@ def event_clear(session: LiveSession) -> str:
         raise ActionBlocked("未指定活动及待推关卡。")
     allowed = {s.strip().upper() for s in policy.event_stages}
     done: list[str] = []
-    for stage in session.stages:
+    stages = session.stages
+    rotation = getattr(session, "rotation_event", None)
+    farm = rotation and session.step == "event_farm"
+    if rotation:
+        from core.automation.event_rotation import beijing
+        start = beijing(policy.event_rotation.starts_at)
+        if farm:
+            usage = session.ledger.event_usage(session.account)
+            left = min(policy.event_rotation.farm_runs - usage["runs"],
+                       rotation["farm_runs"] - session.verified_count)
+            stages = stages * max(0, left)
+        else:
+            remaining = session.ledger.stages(session.account, start=start)
+            stages = [stage for stage in stages if stage in remaining]
+    for stage in stages:
         if not session.remaining:
             break
+        if farm and stage not in session.ledger.farmable(session.account, start):
+            return f"{stage} 已核实 {session.verified_count} 场，本期暂无三星凭据或今日活动作战已达上限。"
         if (
-            stage in done
+            (stage in done and not farm)
             or not _STAGE.fullmatch(stage)
             or stage not in allowed
             or _tier(stage) not in policy.event_clear_tiers
@@ -305,15 +395,23 @@ def event_clear(session: LiveSession) -> str:
                 raise ActionBlocked("关卡仍显示首次掉落，与补货通关凭据冲突。")
             if session.first_only and first[stage] in ("claimed", "cleared"):
                 return f"{stage} 详情显示已通关或首通奖励已领取，跳过本关。"
-        if policy.copilot_dir and getattr(session, "step", "") != "event_farm":
+        if rotation:
+            if not _rotation_battle(session, detail, stage):
+                return f"已核实 {session.verified_count} 场，保留理智后不足以执行 {stage}，停止活动作战。"
+        elif policy.copilot_dir and getattr(session, "step", "") != "event_farm":
             if not session.jobs.get(stage):
                 raise ActionBlocked(f"缺少已演练的 {stage} 作业。")
             _copilot_detail(detail, stage)
             run_copilot(session, stage, lambda s=stage: _copilot_detail(_capture(session), s))
         else:
             _proxy(session, detail, stage)
-        _settle(session, stage)
+        if not rotation:
+            _settle(session, stage)
         done.append(stage)
+    if farm:
+        return f"{session.stages[0]} 活动刷材料已核实三星 {session.verified_count} 场。"
+    if rotation and not stages:
+        return "已按本期回执排除完成关卡。"
     return f"已核实三星通关 {'、'.join(done)}。" if done else "本轮动作额度已用尽。"
 
 

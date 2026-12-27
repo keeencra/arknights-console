@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from core.automation import cert_policy
+from core.automation.cert_policy import compact
 from core.automation.session import ActionBlocked, Frame
 from core.automation.vision import run_windows_ocr
 
@@ -16,13 +17,7 @@ from core.automation.vision import run_windows_ocr
 Rect = tuple[int, int, int, int]
 Point = tuple[int, int]
 FULL = (0, 0, 1920, 1080)
-YELLOW_PACKS = (
-    ("寻访凭证", 1, 10),
-    ("寻访凭证", 2, 18),
-    ("寻访凭证", 5, 40),
-    ("十连寻访凭证", 1, 70),
-    ("十连寻访凭证", 2, 120),
-)
+YELLOW_PACKS = cert_policy.YELLOW_PACKS
 SIDEBARS = {"green": "资质凭证区", "yellow": "高级凭证区"}
 PAYMENT_MARKS = (
     "购买物品",
@@ -60,10 +55,6 @@ CN = timezone(timedelta(hours=8))
 def require(condition: object, message: str) -> None:
     if not condition:
         raise ActionBlocked(message)
-
-
-def compact(text: str) -> str:
-    return "".join(unicodedata.normalize("NFKC", text).split())
 
 
 def _pixels(image: Image.Image):

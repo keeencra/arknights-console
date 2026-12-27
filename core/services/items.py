@@ -136,6 +136,9 @@ ITEMS: dict[str, tuple[str, str, int]] = {
 }
 
 
+MATERIAL_IDS = {name: key for key, (name, group, _) in ITEMS.items() if group == "material"}
+
+
 def item_of(item_id: str) -> ItemMeta:
     row = ITEMS.get(item_id)
     if row is None:

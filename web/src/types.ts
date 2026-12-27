@@ -196,6 +196,18 @@ export interface PullBudget {
   pulls_with_op: number | null
 }
 
+export interface CertProgress {
+  period: string
+  resets_at: string
+  green_spent: number
+  green_paid: [number, string][]
+  yellow_tiers: number
+  yellow_spent: number
+  yellow_pulls: number
+  yellow_manual: boolean
+  last_receipt: string | null
+}
+
 export interface OperationsAccountEntry {
   account_id: string
   account_name: string
@@ -204,9 +216,10 @@ export interface OperationsAccountEntry {
   computed: {
     event_days_left: number | null
     depot_certs: { green: number | null; yellow: number | null; red: number | null }
+    cert_progress?: (CertProgress & { pending: boolean }) | { issue: string }
     sss_rewards?: { strip: number; device: number; at: string; complete: boolean } | null
     materials?: {
-      name?: string; end?: string; synced_at?: string; issue: string
+      name?: string; start?: string; end?: string; synced_at?: string; issue: string
       rows: Array<{ name: string; stage: string; stock: number | null; cost: number | null }>
     }
     depot?: ExportInfo
@@ -297,7 +310,44 @@ export interface BatchDecision {
   reason: string
 }
 
+export interface MaterialStage {
+  stage: string
+  cost: number
+  drops: string[]
+}
+
+export interface MaterialReport {
+  training?: {
+    synced_at: string
+    reserve: number
+    lmd: number
+    expand: boolean
+    fees: number
+    orders: { operator: string; priority: number; step: string; costs: Record<string, number> }[]
+    jobs: { name: string; count: number; cost: number; parts: Record<string, number> }[]
+  }
+  next_craft?: { name: string; cost: number; floor: number } | null
+  at: string | null
+  source: string
+  current_day: boolean
+  rows: { name: string; target: number; stock: number | null; gap: number | null }[]
+  choices: MaterialStage[]
+  choice: MaterialStage | null
+  reason: string
+}
+
 export interface AutopilotAction {
+  materials?: MaterialReport
+  cert_months?: (CertProgress & {
+    green_left: number; yellow_left: number; green_reserve: number; yellow_reserve: number
+  })[]
+  event_window?: { name: string; start: string; end: string; shop_end: string }
+  event_slots?: string[]
+  reward_event?: RewardEvent
+  reward_slots?: string[]
+  restore_slots?: string[]
+  event_budget?: number
+  sold_out?: boolean
   event_scope?: { key: string; start: string; end: string } | null
   inventory?: { at: string; goal: number; items: Record<string, { name: string; cost: number; stock: number }> }
   method?: 'copilot' | 'proxy'
@@ -307,14 +357,45 @@ export interface AutopilotAction {
   summary: string
   risk: string
   spends_currency: boolean
+  uses_resources?: boolean
   supported: boolean
+  blocked_code?: string
   blocked_reason?: string | null
   endpoint: string
   expected_uid: string
   targets: string[]
 }
 
+export interface RotationSettings {
+  times: string[]
+  days: number
+  retry_limit: number
+  retry_delay_seconds: number
+  reconnect: boolean
+  restart_crashed: boolean
+  resume_tasks: boolean
+  stall_seconds: number
+}
+
+interface RotationCheckpoint {
+  available: true; day: string; updated: string; remaining: number; budget: number
+  account_id: string; step: string; version: string
+}
+
+export interface RotationPlan extends RotationSettings {
+  mode: 'now' | 'timed' | 'resume'
+  checkpoint?: RotationCheckpoint
+  slots: string[]
+  queue: Array<{
+    id: string; name: string; order: number; auto_login: boolean; launch_instance: boolean
+    instance: number | null; emulator: string; server: string; endpoint: string | null; uid: string
+  }>
+}
+
 export interface AutopilotPlan {
+  rotation?: RotationPlan | null
+  reward_account_id: string | null
+  daily_account_id: string | null
   batch?: BatchOptions | null
   max_actions_per_run: number
   read_only_mode: boolean
@@ -338,7 +419,67 @@ export interface PendingAction {
   facts: Record<string, unknown>
 }
 
+export interface RunSummary {
+  incidents: { at: string; kind: string; step: string; account_id: string }[]
+  id: string
+  day: string
+  mode: string
+  state: string
+  started_at: string
+  finished_at: string | null
+  slot: string | null
+  total: number | null
+  processed: number
+  verified: number
+  retries: number
+  account_id: string | null
+  step: string | null
+  issue: string | null
+}
+
+export interface RunMonitor {
+  as_of: string
+  day: string
+  progress: (RunSummary & {
+    step_since: string | null
+    step_verified: number
+    checking: boolean
+    retry_at: string | null
+    accounts: { account_id: string; total: number | null; processed: number; retries: number }[]
+  }) | null
+  notices: RunSummary[]
+  warnings: string[]
+}
+
+interface RunCounts {
+  processed: number
+  verified: number
+  skipped: number
+  retries: number
+  pending: number
+  reviewed: number
+}
+
+export interface DailyRunReport {
+  day: string
+  generated_at: string
+  warnings: string[]
+  totals: RunCounts & { runs: number; completed: number; alerts: number }
+  accounts: (RunCounts & { account_id: string })[]
+  runs: (RunSummary & { tasks: {
+    account_id: string; step: string; outcome: string; verified_count: number; round: number
+    at: string; review: string | null; issue: string | null
+  }[] })[]
+}
+
 export interface AutopilotStatus {
+  checkpoint?: RotationCheckpoint | { available: false; reason: string } | null
+  monitor?: RunMonitor
+  current_account?: string | null
+  rotation_timer?: {
+    armed: boolean; message: string; last_slot: string | null
+    next_slot: string | null; remaining: number; accounts: string[]
+  }
   batch?: BatchOptions & {
     round: number; remaining: number; ends_at: string; waiting_until: string | null
     decisions: BatchDecision[]; reason: string; finishing: boolean
@@ -360,6 +501,168 @@ export interface AutopilotStatus {
     verified_count: number
   }>
   logs: Array<{ time: string; level: string; message: string }>
+}
+
+export type ModuleStageKind = 'intermezzi' | 'side' | 'special'
+
+export interface DailyPolicy {
+  base_collect: boolean
+  deliver_orders: boolean
+  base_shift: boolean
+  full_rotation: boolean
+  base_drone: boolean
+  drone_product: '赤金' | '作战记录' | '龙门商法'
+  drone_limit: number
+  drone_reserve: number
+  base_clue: boolean
+  recruit: boolean
+  recruit_limit: number
+  permit_reserve: number
+  visit_friends: boolean
+  visit_limit: number
+  collect_credit: boolean
+  credit_shop: boolean
+  credit_items: string[]
+  credit_excluded: string[]
+  credit_limit: number
+  credit_reserve: number
+  max_price: number
+  min_discount: number
+  annihilation: boolean
+  annihilation_limit: number
+  expiring_medicine: boolean
+  expiry_hours: number
+  material_farm: boolean
+  depot_scan: boolean
+  material_mode: 'fixed' | 'demand' | 'training' | 'modules'
+  material_craft: boolean
+  craft_limit: number
+  craft_lmd_limit: number
+  operator_training: boolean
+  training_actions: ('level' | 'elite' | 'skill' | 'mastery')[]
+  training_limit: number
+  training_priority: number
+  training_lmd_limit: number
+  module_training: boolean
+  module_actions: ('mission' | 'unlock' | 'upgrade')[]
+  module_priority: number
+  module_max_level: number
+  module_limit: number
+  module_lmd_limit: number
+  module_block_reserve: number
+  module_mission_runs: number
+  module_prts_runs: number
+  module_prts_pages: number
+  module_prts_verified: boolean
+  module_prts_team: number
+  module_prts_slot: number
+  module_low_cost: boolean
+  module_low_rarity: number
+  module_substitute: 'off' | 'manual' | 'similar'
+  module_substitutions: { source: string; replacement: string }[]
+  module_substitute_limit: number
+  module_support: boolean
+  module_support_names: string[]
+  module_support_limit: number
+  module_generate: boolean
+  module_generate_team: number
+  module_generate_limit: number
+  module_wave_analysis: boolean
+  module_complex: boolean
+  module_special: boolean
+  module_lane_limit: number
+  module_wave_limit: number
+  module_allow_air: boolean
+  module_deploy: 'balanced' | 'defense' | 'rush'
+  module_skill_timing: 'auto' | 'burst' | 'off'
+  module_skill_lead: number
+  module_live: boolean
+  module_live_deploy: boolean
+  module_live_skill: boolean
+  module_live_rescue: boolean
+  module_live_interval: number
+  module_live_stall: number
+  module_live_limit: number
+  module_rescue_limit: number
+  module_tracking: boolean
+  module_track_frames: number
+  module_reposition: boolean
+  module_shift_radius: number
+  module_intercept: boolean
+  module_intercept_distance: number
+  module_intercept_limit: number
+  module_barless: boolean
+  module_motion_threshold: number
+  module_motion_actions: boolean
+  module_moving_camera: boolean
+  module_camera_calibration: boolean
+  module_camera_frames: number
+  module_camera_fractional: boolean
+  module_camera_vertical: boolean
+  module_camera_max_y: number
+  module_camera_zoom: boolean
+  module_camera_zoom_pct: number
+  module_camera_height: boolean
+  module_pan_deploy: boolean
+  module_pan_skill: boolean
+  module_pan_device: boolean
+  module_mechanism: boolean
+  module_device_card: boolean
+  module_roadblock: boolean
+  module_field_supply: boolean
+  module_field_terrain: boolean
+  module_field_ids: string[]
+  module_field_limit: number
+  module_field_reserve: number
+  module_field_stages: string[]
+  module_optimize: boolean
+  module_optimize_limit: number
+  module_stage_pool: string[]
+  module_stage_order: 'cost' | 'listed'
+  module_stage_kinds: ModuleStageKind[]
+  module_allow_ex: boolean
+  module_allow_zero_cost: boolean
+  module_nav_swipes: number
+  module_nav_recent: boolean
+  module_unlock_kinds: ('intermezzi' | 'side')[]
+  module_chapter_limit: number
+  module_crystal_reserve: number
+  module_push: boolean
+  module_push_limit: number
+  module_push_story: boolean
+  module_tutorial: boolean
+  module_tutorial_steps: number
+  module_fixed: boolean
+  module_cross_chapter: boolean
+  module_cross_limit: number
+  module_switch_form: boolean
+  module_restore_form: boolean
+  module_unlock_roles: ('WARRIOR' | 'MEDIC')[]
+  module_fill_role: boolean
+  module_check_conditions: boolean
+  module_switch_failure: boolean
+  module_switch_stalled: boolean
+  module_switch_limit: number
+  module_routes: Array<{
+    module: string; mission: number; stage: string
+    mode: 'proxy' | 'prts' | 'replace'; skill: number; job_id: number
+  }>
+  module_expand: boolean
+  material_goals: { name: string; target: number }[]
+  material_stages: string[]
+  material_stage: string
+  material_runs: number
+  sanity_clear: boolean
+  sanity_stage: string
+  sanity_runs: number
+  sanity_reserve: number
+  sanity_cost_limit: number
+}
+
+export interface RewardEvent {
+  name: string
+  starts_at: string
+  ends_at: string
 }
 
 export interface AccountConfigItem {
@@ -386,9 +689,20 @@ export interface AccountConfigItem {
     alert_days: number[]
   }
   autopilot: {
+    rotate: boolean
+    rotation_order: number
+    auto_login: boolean
+    launch_instance: boolean
+    daily: DailyPolicy
+    reward_claims: ('signin' | 'mail' | 'daily' | 'weekly' | 'event')[]
+    reward_event: RewardEvent
     enabled: boolean
     expected_uid: string
     event_name: string
+    event_rotation: {
+      enabled: boolean; starts_at: string; stages_end: string; shop_end: string
+      farm_stage: string; farm_runs: number
+    }
     event_stages: string[]
     event_sections: Partial<Record<'normal' | 'ex' | 's', string>>
     copilot_dir: string
@@ -398,6 +712,7 @@ export interface AccountConfigItem {
     max_green_spend: number
     allow_activity_shop: boolean
     allow_cert_redeem: boolean
+    cert_rotation: boolean
     allow_sss: boolean
     allow_event_clear: boolean
     max_auto_stages_per_day: number
@@ -405,6 +720,9 @@ export interface AccountConfigItem {
     event_clear_tiers: Array<'normal' | 'ex' | 's'>
     green_cert_mode: 'off' | 'tier1' | 'tier1_tier2' | 'all' | 'custom'
     green_cert_reserve: number
+    green_cert_max_tier: number
+    green_cert_quantity: 'stock' | 'single'
+    green_cert_count_limit: number
     green_cert_items: string[]
     yellow_cert_mode: 'off' | 'pulls_258'
     yellow_cert_reserve: number
@@ -418,6 +736,8 @@ export interface AccountConfigItem {
 }
 
 export interface AppConfigPayload {
+  rotation: RotationSettings
+  notifications: { desktop_alerts: boolean; desktop_completed: boolean }
   schema_version: '1.0'
   data_dir: string
   retention_days: number

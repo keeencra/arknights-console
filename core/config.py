@@ -15,7 +15,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ACCOUNT_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$")
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -85,8 +85,412 @@ class EmulatorConfig(BaseModel):
     )
 
 
+class MaterialGoal(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=32)
+    target: int = Field(ge=1, le=9999)
+
+    @field_validator("name")
+    @classmethod
+    def known_material(cls, name: str) -> str:
+        from core.services.items import MATERIAL_IDS
+
+        if name not in MATERIAL_IDS:
+            raise ValueError("请从养成材料目录中选择完整名称。")
+        return name
+
+
+class ModuleRoute(BaseModel):
+    """One mission and map. Only replace authorizes overwriting a game recording."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    module: str = Field(pattern=r"^uniequip_[0-9]{3}_[a-zA-Z0-9_]{1,80}$")
+    mission: int = Field(ge=1, le=2)
+    stage: str = Field(pattern=r"^(?:AUTO|(?:S?[0-9]{1,2}|R8|[A-Z]{2}(?:-EX|-HX)?)-[0-9]{1,3})$")
+    mode: Literal["proxy", "prts", "replace"] = "proxy"
+    skill: int = Field(default=0, ge=0, le=3)
+    job_id: int = Field(default=0, ge=0, le=2147483647)
+
+    @model_validator(mode="after")
+    def job_options(self):
+        if self.stage != "AUTO" and not re.fullmatch(r"S?[0-9]{1,2}-[0-9]{1,3}", self.stage):
+            from core.services.module_conditions import condition
+
+            rule = condition(self)
+            if not rule.get("navigation") or rule.get("stage") != self.stage:
+                raise ValueError("扩展关卡只能用于明确要求该关的模组任务。")
+        if self.mode == "proxy" and self.stage == "AUTO":
+            raise ValueError("智能选关需选择 PRTS 作战。")
+        if self.mode == "proxy" and (self.skill or self.job_id):
+            raise ValueError("仅用已有代理时不能指定作业或技能。")
+        return self
+
+
+class ModuleSubstitution(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    source: str = Field(min_length=1, max_length=40)
+    replacement: str = Field(min_length=1, max_length=40)
+
+
+class DailyPolicy(BaseModel):
+    """Per-character limits, reset at 04:00 Beijing time. No implicit grants."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    recruit: bool = False
+    recruit_limit: int = Field(default=3, ge=1, le=4)
+    permit_reserve: int = Field(default=0, ge=0, le=9999)
+    base_collect: bool = False
+    deliver_orders: bool = False
+    base_shift: bool = False
+    full_rotation: bool = False
+    base_drone: bool = False
+    drone_product: Literal["赤金", "作战记录", "龙门商法"] = "赤金"
+    drone_limit: int = Field(default=0, ge=0, le=200)
+    drone_reserve: int = Field(default=0, ge=0, le=200)
+    base_clue: bool = False
+    visit_friends: bool = False
+    visit_limit: int = Field(default=10, ge=1, le=10)
+    collect_credit: bool = False
+    credit_shop: bool = False
+    credit_items: list[str] = Field(default=[], max_length=40)
+    credit_excluded: list[str] = Field(default=[], max_length=40)
+    credit_limit: int = Field(default=0, ge=0, le=9999)
+    credit_reserve: int = Field(default=0, ge=0, le=9999)
+    max_price: int = Field(default=300, ge=1, le=9999)
+    min_discount: int = Field(default=1, ge=0, le=99)
+    annihilation: bool = False
+    annihilation_limit: int = Field(default=5, ge=1, le=10)
+    expiring_medicine: bool = False
+    expiry_hours: int = Field(default=48, ge=1, le=48)
+    material_farm: bool = False
+    depot_scan: bool = False
+    material_mode: Literal["fixed", "demand", "training", "modules"] = "fixed"
+    material_craft: bool = False
+    craft_limit: int = Field(default=1, ge=1, le=50)
+    craft_lmd_limit: int = Field(default=0, ge=0, le=20000)
+    operator_training: bool = False
+    training_actions: list[Literal["level", "elite", "skill", "mastery"]] = Field(default=[], max_length=4)
+    training_limit: int = Field(default=1, ge=1, le=20)
+    training_priority: int = Field(default=4, ge=1, le=4)
+    training_lmd_limit: int = Field(default=0, ge=0, le=10000000)
+    module_training: bool = False
+    module_actions: list[Literal["mission", "unlock", "upgrade"]] = Field(default=[], max_length=3)
+    module_priority: int = Field(default=4, ge=1, le=4)
+    module_max_level: int = Field(default=3, ge=1, le=3)
+    module_limit: int = Field(default=1, ge=1, le=20)
+    module_lmd_limit: int = Field(default=0, ge=0, le=10000000)
+    module_block_reserve: int = Field(default=0, ge=0, le=9999)
+    module_mission_runs: int = Field(default=1, ge=1, le=50)
+    module_prts_runs: int = Field(default=1, ge=1, le=50)
+    module_prts_pages: int = Field(default=2, ge=1, le=4)
+    module_prts_verified: bool = True
+    module_prts_team: int = Field(default=12, ge=1, le=12)
+    module_prts_slot: int = Field(default=4, ge=1, le=4)
+    module_low_cost: bool = False
+    module_low_rarity: int = Field(default=4, ge=3, le=6)
+    module_substitute: Literal["off", "manual", "similar"] = "off"
+    module_substitutions: list[ModuleSubstitution] = Field(default=[], max_length=24)
+    module_substitute_limit: int = Field(default=2, ge=1, le=6)
+    module_support: bool = False
+    module_support_names: list[str] = Field(default=[], max_length=24)
+    module_support_limit: int = Field(default=1, ge=1, le=20)
+    module_generate: bool = False
+    module_generate_team: int = Field(default=6, ge=1, le=12)
+    module_generate_limit: int = Field(default=1, ge=1, le=20)
+    module_wave_analysis: bool = False
+    module_complex: bool = False
+    module_special: bool = False
+    module_lane_limit: int = Field(default=4, ge=1, le=8)
+    module_wave_limit: int = Field(default=8, ge=1, le=20)
+    module_allow_air: bool = False
+    module_deploy: Literal["balanced", "defense", "rush"] = "balanced"
+    module_skill_timing: Literal["auto", "burst", "off"] = "auto"
+    module_skill_lead: int = Field(default=2, ge=0, le=10)
+    module_optimize: bool = False
+    module_optimize_limit: int = Field(default=1, ge=1, le=3)
+    module_live: bool = False
+    module_live_deploy: bool = False
+    module_live_skill: bool = False
+    module_live_rescue: bool = False
+    module_live_interval: int = Field(default=1000, ge=500, le=3000)
+    module_live_stall: int = Field(default=15, ge=5, le=60)
+    module_live_limit: int = Field(default=4, ge=1, le=12)
+    module_rescue_limit: int = Field(default=1, ge=1, le=3)
+    module_tracking: bool = False
+    module_track_frames: int = Field(default=3, ge=2, le=5)
+    module_reposition: bool = False
+    module_shift_radius: int = Field(default=2, ge=1, le=3)
+    module_intercept: bool = False
+    module_intercept_distance: int = Field(default=3, ge=1, le=5)
+    module_intercept_limit: int = Field(default=2, ge=1, le=6)
+    module_barless: bool = False
+    module_motion_threshold: int = Field(default=32, ge=16, le=64)
+    module_motion_actions: bool = False
+    module_moving_camera: bool = False
+    module_camera_calibration: bool = False
+    module_camera_frames: int = Field(default=3, ge=2, le=5)
+    module_camera_fractional: bool = False
+    module_camera_vertical: bool = False
+    module_camera_zoom: bool = False
+    module_camera_height: bool = False
+    module_camera_max_y: int = Field(default=2, ge=1, le=4)
+    module_camera_zoom_pct: int = Field(default=15, ge=5, le=30)
+    module_pan_deploy: bool = False
+    module_pan_skill: bool = False
+    module_pan_device: bool = False
+    module_mechanism: bool = False
+    module_device_card: bool = False
+    module_roadblock: bool = False
+    module_field_terrain: bool = False
+    module_field_supply: bool = False
+    module_field_ids: list[str] = Field(default=[], max_length=64)
+    module_field_limit: int = Field(default=3, ge=1, le=12)
+    module_field_reserve: int = Field(default=10, ge=0, le=50)
+    module_field_stages: list[str] = Field(default=[], max_length=32)
+    module_stage_pool: list[str] = Field(default=["1-7"], max_length=8)
+    module_stage_order: Literal["cost", "listed"] = "cost"
+    module_stage_kinds: list[Literal["intermezzi", "side", "special"]] = Field(
+        default=[], max_length=3
+    )
+    module_allow_ex: bool = False
+    module_allow_zero_cost: bool = False
+    module_fill_role: bool = False
+    module_unlock_kinds: list[Literal["intermezzi", "side"]] = Field(default=[], max_length=2)
+    module_chapter_limit: int = Field(default=1, ge=1, le=10)
+    module_crystal_reserve: int = Field(default=0, ge=0, le=99)
+    module_push: bool = False
+    module_push_limit: int = Field(default=3, ge=1, le=20)
+    module_push_story: bool = False
+    module_tutorial: bool = False
+    module_tutorial_steps: int = Field(default=30, ge=1, le=100)
+    module_fixed: bool = False
+    module_cross_chapter: bool = False
+    module_cross_limit: int = Field(default=1, ge=1, le=10)
+    module_unlock_roles: list[Literal["WARRIOR", "MEDIC"]] = Field(default=[], max_length=2)
+    module_switch_form: bool = False
+    module_restore_form: bool = True
+    module_nav_swipes: int = Field(default=12, ge=1, le=16)
+    module_nav_recent: bool = False
+    module_check_conditions: bool = False
+    module_switch_failure: bool = False
+    module_switch_stalled: bool = False
+    module_switch_limit: int = Field(default=1, ge=1, le=3)
+    module_routes: list[ModuleRoute] = Field(default=[], max_length=240)
+    module_expand: bool = True
+    material_goals: list[MaterialGoal] = Field(default=[], max_length=12)
+    material_stages: list[str] = Field(default=[], max_length=40)
+    material_stage: str = ""
+    material_runs: int = Field(default=1, ge=1, le=50)
+    sanity_clear: bool = False
+    sanity_stage: str = ""
+    sanity_runs: int = Field(default=10, ge=1, le=50)
+    sanity_reserve: int = Field(default=0, ge=0, le=999)
+    sanity_cost_limit: int = Field(default=36, ge=1, le=99)
+
+    @field_validator("material_stages")
+    @classmethod
+    def candidates(cls, stages: list[str]) -> list[str]:
+        if any(not re.fullmatch(r"[Ss]?[0-9]{1,2}-[0-9]{1,3}", s) for s in stages):
+            raise ValueError("按需刷取仅接受普通主题曲关卡编号，例如 1-7、S3-1。")
+        return list(dict.fromkeys(s.upper() for s in stages))
+
+    def by_demand(self) -> bool:
+        return self.material_farm and self.material_mode in ("demand", "training", "modules")
+
+    def uses_training(self) -> bool:
+        return self.material_mode in ("training", "modules") and (self.material_farm or self.material_craft or self.depot_scan)
+
+    @model_validator(mode="after")
+    def validate_goals(self):
+        if self.operator_training and not self.training_actions:
+            raise ValueError("请明确选择要执行的干员养成项目。")
+        if len(set(self.training_actions)) != len(self.training_actions):
+            raise ValueError("干员养成项目不能重复。")
+        if self.module_training and not self.module_actions:
+            raise ValueError("请明确选择模组养成操作。")
+        if len(set(self.module_actions)) != len(self.module_actions):
+            raise ValueError("模组养成操作不能重复。")
+        if len(set(self.module_stage_kinds)) != len(self.module_stage_kinds):
+            raise ValueError("模组任务关卡类别不能重复。")
+        if len(set(self.module_unlock_kinds)) != len(self.module_unlock_kinds):
+            raise ValueError("自动解锁的章节类别不能重复。")
+        if not set(self.module_unlock_kinds).issubset(self.module_stage_kinds):
+            raise ValueError("自动解锁章节前须先允许导航至相应类别。")
+        if not self.module_push and (
+            self.module_tutorial or self.module_fixed or self.module_cross_chapter or self.module_unlock_roles
+        ):
+            raise ValueError("请先允许推进模组前置关卡。")
+        if self.module_unlock_roles and (
+            not self.module_switch_form or len(set(self.module_unlock_roles)) != len(self.module_unlock_roles)
+        ):
+            raise ValueError("自动解锁职业需授权切换职业，且职业不可重复。")
+        if "MEDIC" in self.module_unlock_roles and not self.module_fixed:
+            raise ValueError("解锁医疗阿米娅需允许固定编队作战。")
+        if len(set(self.module_stage_pool)) != len(self.module_stage_pool) or any(
+            not re.fullmatch(r"S?[0-9]{1,2}-[0-9]{1,3}", s) for s in self.module_stage_pool
+        ):
+            raise ValueError("模组候选关卡须是互不重复的普通主题曲关卡。")
+        if len({(r.module, r.mission) for r in self.module_routes}) != len(self.module_routes):
+            raise ValueError("同一模组的同一任务只可指定一个代理关卡。")
+        if self.module_substitute == "manual" and not self.module_substitutions:
+            raise ValueError("仅手动替换时请至少填写一条替换规则。")
+        if self.module_complex and not (self.module_generate and self.module_wave_analysis):
+            raise ValueError("复杂关卡作业需要启用本地生成和敌人路线与波次分析。")
+        if (self.module_allow_air or self.module_optimize) and not self.module_complex:
+            raise ValueError("对空规划和战败优化需先启用复杂关卡作业。")
+        if self.module_live and not self.module_complex:
+            raise ValueError("实战识别需要启用复杂关卡作业。")
+        if self.module_special and not self.module_complex:
+            raise ValueError("特殊关卡作业需要启用复杂关卡作业。")
+        if self.module_tracking and not self.module_live:
+            raise ValueError("敌人实时追踪需要启用实战识别。")
+        if (self.module_barless or self.module_moving_camera) and not self.module_tracking:
+            raise ValueError("无血条识别和移动镜头追踪需要启用敌人实时追踪。")
+        if self.module_camera_calibration and not (self.module_moving_camera and self.module_special):
+            raise ValueError("坐标校准需要启用特殊关卡作业和移动镜头追踪。")
+        if any((self.module_camera_fractional, self.module_camera_vertical,
+                self.module_camera_zoom, self.module_camera_height)) and not self.module_camera_calibration:
+            raise ValueError("非整格位移、纵向移动、缩放和格高校正需要先启用移动镜头坐标自动校准。")
+        if self.module_pan_deploy and not (self.module_camera_calibration and self.module_live_deploy):
+            raise ValueError("镜头移动后部署需要开启坐标校准和动态部署。")
+        if self.module_pan_skill and not (self.module_camera_calibration and self.module_live_skill):
+            raise ValueError("镜头移动后释放技能需要开启坐标校准和动态技能。")
+        if self.module_pan_device and not (self.module_camera_calibration and self.module_mechanism):
+            raise ValueError("镜头移动后操作机关需要开启坐标校准和场地机关。")
+        if self.module_motion_actions and not (
+            self.module_barless and (self.module_reposition or self.module_intercept)
+        ):
+            raise ValueError("使用无血条轨迹下令需允许识别，并开启动态选位或提前拦截。")
+        if (self.module_mechanism or self.module_device_card or self.module_roadblock) and not (
+            self.module_special and self.module_live
+        ):
+            raise ValueError("场地操作需要开启特殊关卡作业和实战画面识别。")
+        if self.module_field_terrain and not (self.module_mechanism or self.module_device_card):
+            raise ValueError("改变地形或路线需要开启场地机关或装置卡。")
+        if self.module_field_supply and not self.module_device_card:
+            raise ValueError("使用战中取得的装置卡需要允许装置卡自动部署。")
+        if self.module_field_ids:
+            from core.automation.module_field_plan import catalog
+
+            allowed = {row["id"] for row in catalog()}
+            if len(set(self.module_field_ids)) != len(self.module_field_ids) or not set(self.module_field_ids) <= allowed:
+                raise ValueError("指定场地类型必须来自内置操作目录且不能重复。")
+        if self.module_field_stages:
+            from core.services.combat_stats import levels
+
+            if len(set(self.module_field_stages)) != len(self.module_field_stages) or any(
+                code not in levels() for code in self.module_field_stages
+            ):
+                raise ValueError("场地操作范围请填写不重复的内置关卡编号。")
+        if self.module_reposition and not (self.module_tracking and self.module_live_deploy):
+            raise ValueError("动态选位需要开启敌人实时追踪和动态部署。")
+        if self.module_intercept and not (
+            self.module_tracking and (self.module_live_deploy or self.module_live_skill)
+        ):
+            raise ValueError("漏怪提前拦截需要实时追踪，并允许动态部署或技能调整。")
+        if (self.module_live_deploy or self.module_live_skill) and not self.module_live:
+            raise ValueError("动态部署和技能调整需要启用实战识别。")
+        if self.module_live_skill and self.module_skill_timing == "off":
+            raise ValueError("动态技能需要允许主动释放。")
+        if self.module_live_rescue and not (self.module_live_deploy or self.module_live_skill):
+            raise ValueError("漏怪补救需要允许动态部署或技能调整。")
+        if self.module_substitutions or self.module_support_names:
+            from core.planners.training import catalog
+
+            rules = [(r.source, r.replacement) for r in self.module_substitutions]
+            names = self.module_support_names
+            known = {o["name"] for o in catalog()["operators"].values()}
+            if len(set(rules)) != len(rules) or any(a == b or a not in known or b not in known for a, b in rules):
+                raise ValueError("替换规则需使用图鉴中的不同干员，且组合不可重复。")
+            if len(set(names)) != len(names) or any(n not in known or len(n) > 40 for n in names):
+                raise ValueError("助战名单需填写图鉴中的完整干员名，且不可重复。")
+        if self.module_training and "mission" in self.module_actions and not self.module_routes:
+            raise ValueError("请为模组任务指定关卡。")
+        if self.material_craft and (self.material_mode not in ("training", "modules")
+                                    or self.material_mode == "modules" and not self.module_expand):
+            raise ValueError("自动合成需要选择本号培养计划并展开配方。")
+        if (self.depot_scan or self.by_demand()) and not self.uses_training() and not self.material_goals:
+            raise ValueError("请至少设置一种材料的目标库存。")
+        if len({g.name for g in self.material_goals}) != len(self.material_goals):
+            raise ValueError("请为每种材料只填写一个目标库存。")
+        return self
+
+    @field_validator("material_stage", "sanity_stage")
+    @classmethod
+    def exact_stage(cls, stage: str) -> str:
+        if not re.fullmatch(
+            r"(?:[A-Z0-9]{1,8}-[0-9]{1,3}|PR-[A-D]-[12])?", stage, re.IGNORECASE | re.ASCII
+        ):
+            raise ValueError("请填写单个普通关卡编号，例如 1-7、CE-6 或 PR-A-1。")
+        return stage.upper()
+
+    @field_validator("credit_items", "credit_excluded")
+    @classmethod
+    def exact_names(cls, names: list[str]) -> list[str]:
+        if any(not re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9·-]{1,24}", name) for name in names):
+            raise ValueError("信用商品请逐个填写完整名称，不支持通配符或空白。")
+        return list(dict.fromkeys(name.upper() for name in names))
+
+
+class EventRotationPolicy(BaseModel):
+    """Explicit Beijing wall times. A missing calendar never extends spending authority."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool = False
+    starts_at: str = ""
+    stages_end: str = ""
+    shop_end: str = ""
+    farm_stage: str = Field(default="", max_length=12)
+    farm_runs: int = Field(default=0, ge=0, le=50)
+
+    @field_validator("starts_at", "stages_end", "shop_end")
+    @classmethod
+    def minute(cls, value: str) -> str:
+        if value:
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}", value):
+                raise ValueError("请按北京时间填写日期和时分。")
+            datetime.fromisoformat(value)
+        return value
+
+    @model_validator(mode="after")
+    def check_window(self):
+        if self.enabled and not (self.starts_at and self.starts_at < self.stages_end <= self.shop_end):
+            raise ValueError("活动开始须早于关卡关闭，商店关闭不得早于关卡关闭。")
+        if self.enabled and self.farm_runs and not re.fullmatch(r"[A-Z][A-Z0-9]{0,7}-[0-9]{1,3}", self.farm_stage):
+            raise ValueError("活动刷材料须指定一个普通区关卡。")
+        return self
+
+
+class RewardEventPolicy(BaseModel):
+    """Free mission rewards have a separate deadline and confer no battle or shop rights."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(default="", max_length=64)
+    starts_at: str = ""
+    ends_at: str = ""
+
+    @field_validator("starts_at", "ends_at")
+    @classmethod
+    def minute(cls, value: str) -> str:
+        return EventRotationPolicy.minute(value)
+
+    def configured(self) -> bool:
+        return bool(self.name.strip() and self.starts_at and self.starts_at < self.ends_at)
+
+
 class AutopilotAccountPolicy(BaseModel):
     enabled: bool = False
+    rotate: bool = Field(default=False, strict=True)
+    rotation_order: int = Field(default=1, ge=1, le=999, strict=True)
+    auto_login: bool = Field(default=False, strict=True)
+    launch_instance: bool = Field(default=False, strict=True)
+    daily: DailyPolicy = DailyPolicy()
+    event_rotation: EventRotationPolicy = EventRotationPolicy()
+    reward_event: RewardEventPolicy = RewardEventPolicy()
+    reward_claims: list[Literal["signin", "mail", "daily", "weekly", "event"]] = Field(
+        default=[], max_length=5,
+        description="Opt-in reward pages. Each may be claimed once per game day per server and UID.",
+    )
     expected_uid: str = Field(default="", pattern=r"^(?:[0-9]{6,16})?$", description="UID displayed on the game home screen. Required for live actions.")
     event_name: str = Field(default="", max_length=64)
     event_sections: dict[Literal["normal", "ex", "s"], str] = Field(
@@ -96,10 +500,14 @@ class AutopilotAccountPolicy(BaseModel):
     copilot_dir: str = Field(default="", description="Local directory of stage-code.json MAA jobs. Empty selects unlocked in-game auto-deploy only.")
     activity_shop_name: str = Field(default="", max_length=64, description="Exact event shop title. Defaults to event_name.")
     max_event_spend: int = Field(default=0, ge=0, le=1000000, description="Maximum event tokens per run. Zero disables spending.")
-    max_green_spend: int = Field(default=0, ge=0, le=50000, description="Maximum green certificates per run. Zero disables spending.")
+    max_green_spend: int = Field(default=0, ge=0, le=50000, description="Green certificate cap per game month when cert_rotation is enabled, otherwise per run. Zero disables spending.")
     sss_map: str = Field(default="", max_length=64, description="Exact SSS map for one delegation with two proxy cards.")
     allow_activity_shop: bool = False
     allow_cert_redeem: bool = False
+    cert_rotation: bool = Field(
+        default=False, strict=True,
+        description="Include authorized certificate purchases in daily rotations and enforce per-game-month receipts.",
+    )
     allow_sss: bool = False
     allow_event_clear: bool = False
     max_auto_stages_per_day: int = Field(default=2, ge=0, le=20)
@@ -109,6 +517,9 @@ class AutopilotAccountPolicy(BaseModel):
     )
     green_cert_mode: Literal["off", "tier1", "tier1_tier2", "all", "custom"] = "tier1_tier2"
     green_cert_reserve: int = Field(default=0, ge=0, le=50000)
+    green_cert_max_tier: int = Field(default=3, ge=1, le=3, strict=True)
+    green_cert_quantity: Literal["stock", "single"] = "stock"
+    green_cert_count_limit: int = Field(default=0, ge=0, le=100, strict=True)
     green_cert_items: list[str] = Field(
         default=[
             "tier1_headhunt",
@@ -144,6 +555,12 @@ class AutopilotAccountPolicy(BaseModel):
         default=[], max_length=100, description="Excluded exact item names take precedence over every allowlist."
     )
     post_shop_clear_action: Literal["restore_normal", "keep_farming_event"] = "restore_normal"
+
+    @model_validator(mode="after")
+    def check_rewards(self):
+        if "event" in self.reward_claims and not self.reward_event.configured():
+            raise ValueError("活动领奖须指定活动全名，开始时间须早于领奖截止时间。")
+        return self
 
 
 class AccountConfig(BaseModel):
@@ -226,6 +643,37 @@ class SchedulerConfig(BaseModel):
     )
 
 
+class RotationConfig(BaseModel):
+    """Preferences only. A live grant is transient and never loaded from disk."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    times: list[str] = Field(default=[], max_length=6)
+    days: int = Field(default=1, ge=1, le=7)
+    retry_limit: int = Field(default=1, ge=0, le=3)
+    retry_delay_seconds: int = Field(default=15, ge=5, le=120)
+    reconnect: bool = False
+    restart_crashed: bool = False
+    stall_seconds: int = Field(default=60, ge=20, le=300)
+    resume_tasks: bool = False
+
+    @field_validator("times")
+    @classmethod
+    def valid_times(cls, times: list[str]) -> list[str]:
+        if len(set(times)) != len(times) or any(
+            not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", t) for t in times
+        ):
+            raise ValueError("请使用不重复的北京时间，格式为 HH:MM。")
+        return sorted(times)
+
+
+class NotificationConfig(BaseModel):
+    """Local desktop delivery only. In-app reporting is always available."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    desktop_alerts: bool = False
+    desktop_completed: bool = False
+
+
 class ServerConfig(BaseModel):
     host: str = Field(default="127.0.0.1", description="Bind address. Keep 127.0.0.1 for local-only security.")
     port: int = Field(default=8765, ge=1024, le=65535)
@@ -242,6 +690,8 @@ class AppConfig(BaseModel):
     demo_mode: bool = False
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
+    rotation: RotationConfig = Field(default_factory=RotationConfig)
+    notifications: NotificationConfig = Field(default_factory=NotificationConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)
     accounts: list[AccountConfig] = Field(default=[])
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AccountOverview, ExportInfo } from '../types'
 import { ExportSource, formatTime } from './DataSource'
-import { Totals, type Material } from './ModulePanel'
+import { Totals, type Material } from './ModuleShared'
 
 type Goal = {
   operator: string; priority: number; elite: number; level: number; skill: number; mastery: number[]
@@ -31,6 +31,30 @@ async function request(id: string, method: 'GET' | 'PUT' | 'POST', signal?: Abor
   if (!r.ok || result.account_id !== id) throw Error(typeof result.detail === 'string'
     ? result.detail : '请核对目标等级与保留数量，重新读取后再试。')
   return result as Report
+}
+
+export function TrainingSource({ id }: { id: string }) {
+  const [data, setData] = useState<Report | null>()
+  useEffect(() => {
+    const controller = new AbortController()
+    request(id, 'GET', controller.signal).then(setData).catch(() => {
+      if (!controller.signal.aborted) setData(null)
+    })
+    return () => controller.abort()
+  }, [id])
+  if (data === undefined) return <p role="status">正在读取本号培养计划…</p>
+  if (!data || data.account_id !== id || !data.saved_at || !data.plan.targets.length)
+    return <p className="text-warn">请先在「作战规划 → 常规培养」添加干员并保存本号计划。</p>
+  return <>
+    <div className="card-head"><strong>常规培养 · {data.plan.targets.length} 名干员</strong>
+      <span className="muted-small">已保存 {formatTime(data.saved_at)}</span></div>
+    <div className="module-chips">{data.plan.targets.map((t, i) =>
+      <span className="tag" key={t.operator}>P{t.priority} · {data.options[t.operator].name} · 精{t.elite} Lv.{t.level}
+        {t.skill > 0 && ' · 技能 ' + t.skill}
+        {t.mastery.map((n, j) => n > 0 && ' · ' + (j + 1) + ' 技能专' + n)}
+        {!!data.rows[i]?.uncertain.length && ' · 待核实'}</span>)}</div>
+    <p className="muted-small">保留 {data.plan.reserve.toLocaleString()} 龙门币、{data.plan.exp_reserve.toLocaleString()} 经验 · {data.plan.craft ? '按缺口展开配方' : '仅补成品，需在常规培养开启配方展开后才能自动合成'}</p>
+  </>
 }
 
 function Materials({ step }: { step: Step }) {
@@ -167,7 +191,7 @@ export default function TrainingPanel({ account, demo }: { account: AccountOverv
   return <div className="module-planner">
     <div className="card-head">
       <div><h2>常规培养 <span className="tag">{account.name}</span></h2>
-        <p className="muted-small">独立试算本计划的升级、精英化、技能和专精材料。不会改写 MAA 或执行游戏操作。</p></div>
+        <p className="muted-small">保存本号计划后，可在设置向导的「干员养成」逐项开启执行，在「理智与作战」选择刷取或合成。保存本身不会操作游戏。</p></div>
       <div className="actions">
         <button className="btn" disabled={saving} onClick={reset}>重新读取</button>
         {!demo && <button className="btn btn-primary" disabled={!preview || saving} onClick={() => void save()}>

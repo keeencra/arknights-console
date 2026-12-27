@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { AccountConfigItem, AppConfigPayload } from '../types'
+import { RewardSettings, rewardError } from './RewardSettings'
+import DailySettings, { dailyError } from './DailySettings'
+import { RotationAccount, RotationSchedule, rotationError } from './RotationSettings'
 
 interface Props {
   open: boolean
@@ -34,8 +37,60 @@ function defaultPrimaryAccount(): AccountConfigItem {
     },
     autopilot: {
       enabled: false,
+      rotate: false, rotation_order: 1, auto_login: false, launch_instance: false,
+      daily: {
+        base_collect: false, deliver_orders: false, base_shift: false, full_rotation: false,
+        base_drone: false, drone_product: '赤金', drone_limit: 0, drone_reserve: 0, base_clue: false,
+        recruit: false, recruit_limit: 3, permit_reserve: 0, visit_friends: false, visit_limit: 10,
+        collect_credit: false, credit_shop: false, credit_items: [], credit_excluded: [],
+        credit_limit: 0, credit_reserve: 0, max_price: 300, min_discount: 1,
+        annihilation: false, annihilation_limit: 5, expiring_medicine: false, expiry_hours: 48,
+        material_farm: false, material_stage: '', material_runs: 1,
+        depot_scan: false, material_mode: 'fixed', material_goals: [], material_stages: [],
+        material_craft: false, craft_limit: 1, craft_lmd_limit: 0,
+        operator_training: false, training_actions: [], training_priority: 4,
+        training_limit: 1, training_lmd_limit: 0,
+        module_training: false, module_actions: [], module_priority: 4, module_max_level: 3,
+        module_limit: 1, module_lmd_limit: 0, module_block_reserve: 0,
+        module_mission_runs: 1, module_routes: [], module_expand: true,
+        module_prts_runs: 1, module_prts_pages: 2, module_prts_verified: true,
+        module_prts_team: 12, module_prts_slot: 4,
+        module_low_cost: false, module_low_rarity: 4,
+        module_substitute: 'off', module_substitutions: [], module_substitute_limit: 2,
+        module_support: false, module_support_names: [], module_support_limit: 1,
+        module_generate: false, module_generate_team: 6, module_generate_limit: 1,
+        module_wave_analysis: false, module_complex: false, module_lane_limit: 4, module_wave_limit: 8,
+        module_allow_air: false, module_deploy: 'balanced', module_skill_timing: 'auto', module_skill_lead: 2,
+        module_live: false, module_live_deploy: false, module_live_skill: false, module_live_rescue: false,
+        module_live_interval: 1000, module_live_stall: 15, module_live_limit: 4, module_rescue_limit: 1,
+        module_special: false, module_tracking: false, module_track_frames: 3,
+        module_reposition: false, module_shift_radius: 2, module_intercept: false,
+        module_intercept_distance: 3, module_intercept_limit: 2,
+        module_barless: false, module_motion_threshold: 32, module_motion_actions: false,
+        module_moving_camera: false, module_mechanism: false, module_device_card: false,
+        module_camera_calibration: false, module_camera_frames: 3, module_camera_fractional: false,
+        module_camera_vertical: false, module_camera_max_y: 2, module_camera_zoom: false,
+        module_camera_zoom_pct: 15, module_camera_height: false,
+        module_pan_deploy: false, module_pan_skill: false, module_pan_device: false,
+        module_field_supply: false, module_field_terrain: false, module_field_ids: [],
+        module_roadblock: false, module_field_limit: 3, module_field_reserve: 10, module_field_stages: [],
+        module_optimize: false, module_optimize_limit: 1,
+        module_stage_pool: ['1-7'], module_stage_order: 'cost', module_check_conditions: false,
+        module_stage_kinds: [], module_allow_ex: false, module_allow_zero_cost: false,
+        module_nav_swipes: 12, module_nav_recent: false, module_fill_role: false,
+        module_unlock_kinds: [], module_chapter_limit: 1, module_crystal_reserve: 0,
+        module_push: false, module_push_limit: 3, module_push_story: false,
+        module_tutorial: false, module_tutorial_steps: 30, module_fixed: false,
+        module_cross_chapter: false, module_cross_limit: 1,
+        module_switch_form: false, module_restore_form: true, module_unlock_roles: [],
+        module_switch_failure: false, module_switch_stalled: false, module_switch_limit: 1,
+        sanity_clear: false, sanity_stage: '', sanity_runs: 10, sanity_reserve: 0, sanity_cost_limit: 36,
+      },
+      reward_claims: [],
+      reward_event: { name: '', starts_at: '', ends_at: '' },
       expected_uid: '',
       event_name: '',
+      event_rotation: { enabled: false, starts_at: '', stages_end: '', shop_end: '', farm_stage: '', farm_runs: 0 },
       event_stages: [],
       event_sections: {},
       copilot_dir: '',
@@ -45,6 +100,7 @@ function defaultPrimaryAccount(): AccountConfigItem {
       max_green_spend: 0,
       allow_activity_shop: false,
       allow_cert_redeem: false,
+      cert_rotation: false,
       allow_sss: false,
       allow_event_clear: false,
       max_auto_stages_per_day: 2,
@@ -52,6 +108,7 @@ function defaultPrimaryAccount(): AccountConfigItem {
       event_clear_tiers: ['normal', 'ex'],
       green_cert_mode: 'tier1_tier2',
       green_cert_reserve: 0,
+      green_cert_max_tier: 3, green_cert_quantity: 'stock', green_cert_count_limit: 0,
       green_cert_items: [
         'tier1_headhunt',
         'tier1_orundum',
@@ -82,6 +139,7 @@ function defaultPrimaryAccount(): AccountConfigItem {
 
 export default function SettingsModal({ open, accountId, onClose, onSaved }: Props) {
   const [cfg, setCfg] = useState<AppConfigPayload | null>(null)
+  const [materialNames, setMaterialNames] = useState<string[]>([])
   const [editing, setEditing] = useState('')
   const [edited, setEdited] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
@@ -101,7 +159,10 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
         if (!r.ok) throw new Error('无法读取当前配置，请稍后重试。')
         return r.json()
       })
-      .then((d: { config: AppConfigPayload }) => setCfg(d.config))
+      .then((d: { config: AppConfigPayload; material_names: string[] }) => {
+        setMaterialNames(d.material_names)
+        setCfg(d.config)
+      })
       .catch((e) => { if (!controller.signal.aborted) setErr(String(e)) })
     return () => controller.abort()
   }, [open, accountId])
@@ -141,7 +202,18 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
   }
 
   const save = async () => {
+    const rotationProblem = rotationError(cfg.rotation)
+    if (rotationProblem) {
+      setErr(rotationProblem)
+      return
+    }
     for (const a of cfg.accounts) {
+      const problem = dailyError(a.autopilot.daily) || rotationError(cfg.rotation, a) || rewardError(a.autopilot)
+      if (problem) {
+        setEditing(a.id)
+        setErr(a.name + ' · ' + problem)
+        return
+      }
       if (!a.name.trim() || a.emulator.expected_resolution.some(v => !Number.isInteger(v) || v <= 0)
           || (a.autopilot.expected_uid && !/^[0-9]{6,16}$/.test(a.autopilot.expected_uid))) {
         setEditing(a.id)
@@ -237,7 +309,7 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
                 })
               }
             />
-            允许全托管按策略消耗游戏内货币（仍需在执行前单独确认）
+            允许全托管按策略消耗游戏内货币和事相结晶（执行前仍需单独确认）
           </label>
           <p className="muted-small">首次实机同步和托管始终校验 16:9 横屏。</p>
           <label className="field">
@@ -406,6 +478,15 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
             请按设备实际分辨率填写宽高。保存设置不会操作设备。
           </p>
 
+          <RotationAccount account={primary} update={updatePrimary} />
+          <DailySettings key={primary.id} policy={primary.autopilot.daily}
+            accountId={primary.id}
+            materialNames={materialNames}
+            disabled={!primary.enabled || primary.archived} spending={cfg.safety.allow_spend_currency}
+            change={daily => updatePrimary({ autopilot: { ...primary.autopilot, daily } })} />
+
+          <RewardSettings account={primary} update={autopilot => updatePrimary({ autopilot })} />
+
           <div className="form-checks" style={{ marginTop: 10 }}>
             <label className="check-row">
               <input
@@ -460,6 +541,17 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
           </div>
         </div>
 
+        <RotationSchedule value={cfg.rotation} change={rotation => setCfg({ ...cfg, rotation })} />
+        {!__LOCAL_EDITION__ && <div className="panel" style={{ marginTop: 12 }}>
+          <h3>托管通知</h3>
+          {(['desktop_alerts', 'desktop_completed'] as const).map(key =>
+            <label className="check-row" key={key}>
+              <input type="checkbox" checked={cfg.notifications[key]}
+                onChange={e => setCfg({ ...cfg, notifications: { ...cfg.notifications, [key]: e.target.checked } })} />
+              {key === 'desktop_alerts' ? '异常时发送 Windows 桌面提醒' : '每轮托管完成时发送 Windows 桌面通知'}
+            </label>)}
+          <p className="muted-small">仅实跑和定时异常触发。后台运行时可以关闭网页。桌面消息不含账号信息，系统可能静音。演练不发送通知。</p>
+        </div>}
         <div className="panel" style={{ marginTop: 12 }}>
           <h3>定时采集</h3>
           {__LOCAL_EDITION__ ? <p className="muted-small">仅在本地沙盒内模拟定时采集，不会创建或修改 Windows 任务。</p> : <>

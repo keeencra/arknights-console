@@ -59,7 +59,7 @@ def validate(goal: Goal, spec: dict):
         raise PlanError("专精目标需要精二和技能七级。")
 
 
-def _steps(op: dict, spec: dict, goal: Goal, approximate: bool) -> tuple[list, list]:
+def steps_for(op: dict, spec: dict, goal: Goal, approximate: bool) -> tuple[list, list]:
     db = catalog()
     steps, uncertain = [], []
     for phase in range(op["elite"], goal.elite + 1):
@@ -165,7 +165,7 @@ def estimate(plan: TrainingPlan, options: dict, stock: dict) -> dict:
         if not op["owned"]:
             rows.append({"steps": [], "uncertain": ["干员导出"]})
             continue
-        steps, uncertain = _steps(op, spec, goal, plan.estimate_unknown)
+        steps, uncertain = steps_for(op, spec, goal, plan.estimate_unknown)
         details = []
         for label, cost, seconds in steps:
             jobs, needs = [], Counter()

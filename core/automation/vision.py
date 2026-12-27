@@ -84,6 +84,69 @@ def parse_terminal_screen(image: Image.Image) -> dict[str, Any]:
     return found
 
 
+def windows_ocr_script(path: Path, *, repeat: bool = False) -> str:
+    """A battle may reuse a single engine. Commands are fixed and never read from stdin."""
+    safe_path = str(path).replace("'", "''")
+    setup = """
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
+$null = [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime]
+
+function Await($op, $resultType) {
+  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+  })[0].MakeGenericMethod($resultType)
+  $task = $asTask.Invoke($null, @($op))
+  $task.Wait()
+  return $task.Result
+}
+
+$lang = [Windows.Globalization.Language]::new('zh-Hans-CN')
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
+if (-not $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
+"""
+    # Decode a private copy. WinRT decoders may keep their source open after
+    # recognition, which otherwise prevents the next frame replacing the file.
+    source = (
+        f"""$bytes = [System.IO.File]::ReadAllBytes('{safe_path}')
+$memory = [System.IO.MemoryStream]::new($bytes)
+$stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($memory)
+"""
+        if repeat
+        else f"""$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{safe_path}')) ([Windows.Storage.StorageFile])
+$stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+"""
+    )
+    scan = (
+        source
+        + """$decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$stream.Dispose()
+$res = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+$bitmap.Dispose()
+$lines = @()
+foreach ($ln in $res.Lines) {
+  $words = @($ln.Words)
+  if ($words.Count -eq 0) { continue }
+  $boxes = @($words | ForEach-Object { $_.BoundingRect })
+  $x = [int](($boxes | Measure-Object -Property X -Minimum).Minimum)
+  $y = [int](($boxes | Measure-Object -Property Y -Minimum).Minimum)
+  $r = [int](($boxes | ForEach-Object { $_.X + $_.Width } | Measure-Object -Maximum).Maximum)
+  $b = [int](($boxes | ForEach-Object { $_.Y + $_.Height } | Measure-Object -Maximum).Maximum)
+  $lines += [pscustomobject]@{ text = $ln.Text; x = $x; y = $y; w = $r-$x; h = $b-$y }
+}
+ConvertTo-Json -InputObject $lines -Depth 4 -Compress
+"""
+    )
+    if not repeat:
+        return setup + scan
+    return setup + "while ([Console]::ReadLine() -eq 'frame') {\n" + scan + "}\n"
+
+
 def run_windows_ocr(image: Image.Image) -> list[dict[str, Any]]:
     """Run Windows built-in WinRT OCR (zh-Hans) on a PIL Image, returning lines with text & bbox."""
     if sys.platform != "win32":
@@ -93,46 +156,7 @@ def run_windows_ocr(image: Image.Image) -> list[dict[str, Any]]:
         tmp_path = Path(tmp.name)
     try:
         image.save(tmp_path, format="PNG")
-        safe_path = str(tmp_path).replace("'", "''")
-        ps_script = f"""
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
-$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
-$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
-$null = [Windows.Globalization.Language, Windows.Globalization, ContentType=WindowsRuntime]
-
-function Await($op, $resultType) {{
-  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {{
-    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
-  }})[0].MakeGenericMethod($resultType)
-  $task = $asTask.Invoke($null, @($op))
-  $task.Wait()
-  return $task.Result
-}}
-
-$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('{safe_path}')) ([Windows.Storage.StorageFile])
-$stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-$decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-$bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-$lang = [Windows.Globalization.Language]::new('zh-Hans-CN')
-$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
-if (-not $engine) {{ $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }}
-$res = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-$lines = @()
-foreach ($ln in $res.Lines) {{
-  $words = @($ln.Words)
-  if ($words.Count -eq 0) {{ continue }}
-  $boxes = @($words | ForEach-Object {{ $_.BoundingRect }})
-  $x = [int](($boxes | Measure-Object -Property X -Minimum).Minimum)
-  $y = [int](($boxes | Measure-Object -Property Y -Minimum).Minimum)
-  $r = [int](($boxes | ForEach-Object {{ $_.X + $_.Width }} | Measure-Object -Maximum).Maximum)
-  $b = [int](($boxes | ForEach-Object {{ $_.Y + $_.Height }} | Measure-Object -Maximum).Maximum)
-  $lines += [pscustomobject]@{{ text = $ln.Text; x = $x; y = $y; w = $r-$x; h = $b-$y }}
-}}
-ConvertTo-Json -InputObject $lines -Depth 4 -Compress
-"""
+        ps_script = windows_ocr_script(tmp_path)
         proc = subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_script],
             capture_output=True,

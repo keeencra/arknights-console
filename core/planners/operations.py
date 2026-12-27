@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import threading
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from core.automation.ledger import Ledger
+from core.automation.ledger import Ledger, identity
 from core.config import AccountConfig, AppConfig
 from core.planners.monthly_card import BEIJING_TZ, game_date
 from core.planners.pulls import estimate_pulls
@@ -215,6 +216,19 @@ def _days_left(end_date_str: str) -> int | None:
         return None
 
 
+def _cert_progress(acc: AccountConfig, data_dir: Path, period: str) -> dict:
+    if not acc.autopilot.expected_uid:
+        return {"issue": "未绑定首页 UID，无法按角色核对兑换记录。"}
+    try:
+        ledger = Ledger(data_dir)
+        return {
+            **ledger.cert_usage(acc, period),
+            "pending": any(r["owner"] == identity(acc) and r["step"] == "cert_redeem" for r in ledger.pending()),
+        }
+    except (ValueError, TypeError, OSError, sqlite3.Error):
+        return {"issue": "无法核实本月凭证台账，请检查兑换回执。"}
+
+
 def get_operations_overview(config: AppConfig, data_dir: Path) -> dict[str, Any]:
     """Return per-account operations planning state auto-enriched with depot & MAA event data."""
     store = _load_raw_store(data_dir)
@@ -278,6 +292,7 @@ def get_operations_overview(config: AppConfig, data_dir: Path) -> dict[str, Any]
                     "pulls": pulls,
                     "detected_event": detected_event,
                     "materials": materials,
+                    "cert_progress": _cert_progress(acc, data_dir, state.certs.period),
                     "sss_rewards": Ledger(data_dir).sss_rewards(acc, windows(now)["sss"][0], now),
                     "depot_certs": {
                         "yellow": lookup.get("4004"),

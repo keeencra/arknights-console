@@ -6,6 +6,8 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+from core.automation import cert_policy
+from core.automation.cert_policy import allowed_green as _allowed_green
 from core.automation.session import ActionBlocked, LiveSession, event_labels, terminal_button
 from core.automation.shop_screen import (
     SIDEBARS,
@@ -19,25 +21,9 @@ from core.automation.shop_screen import (
     require,
 )
 from core.config import AutopilotAccountPolicy
-from core.services.items import ITEMS
 
 # The selection keys are shared with RoutinePanel and EventPanel. Never match substrings
 # in a payment dialog (e.g. 糖 vs 糖组, 寻访凭证 vs 十连寻访凭证).
-_MATERIALS = {
-    compact(name): int(code[-1])
-    for code, (name, group, _) in ITEMS.items()
-    if group == "material" and code[-1] in "345"
-}
-_RECORDS = {compact(name) for name, group, _ in ITEMS.values() if group == "record"}
-_BOOKS = {compact(name) for name, group, _ in ITEMS.values() if group == "book"}
-_GREEN = {
-    "寻访凭证": "headhunt",
-    "合成玉": "orundum",
-    "招聘许可": "recruit",
-    "龙门币": "lmd",
-    **dict.fromkeys(_RECORDS, "exp"),
-    **dict.fromkeys(_BOOKS, "books"),
-}
 _EVENT = {
     "寻访凭证": "headhunt",
     "模组数据块": "module_blocks",
@@ -46,8 +32,8 @@ _EVENT = {
     "芯片助剂": "chips_and_parts",
     "家具零件": "chips_and_parts",
     "龙门币": "lmd_exp_books",
-    **dict.fromkeys(_RECORDS | _BOOKS, "lmd_exp_books"),
-    **{name: f"t{tier}_materials" for name, tier in _MATERIALS.items()},
+    **dict.fromkeys(cert_policy.RECORDS | cert_policy.BOOKS, "lmd_exp_books"),
+    **{name: f"t{tier}_materials" for name, tier in cert_policy.MATERIALS.items()},
 }
 
 
@@ -75,19 +61,6 @@ def _allowed_event(policy: AutopilotAccountPolicy, name: str, infinite: bool) ->
     if key in ("t4_materials", "t5_materials") and policy.activity_shop_t4t5_whitelist:
         return name in {compact(item) for item in policy.activity_shop_t4t5_whitelist}
     return True
-
-
-def _allowed_green(policy: AutopilotAccountPolicy, name: str, tier: int) -> bool:
-    mode = policy.green_cert_mode
-    ceiling = {"off": 0, "tier1": 1, "tier1_tier2": 2, "all": 3, "custom": 3}[mode]
-    if not 1 <= tier <= ceiling:
-        return False
-    group = _GREEN.get(name)
-    if tier == 2 and _MATERIALS.get(name) == 3:
-        group = "t3_materials"
-    elif tier == 3 and name in _MATERIALS:
-        group = "materials"
-    return bool(group and f"tier{tier}_{group}" in policy.green_cert_items)
 
 
 def _name(row: Label) -> str:
@@ -176,6 +149,7 @@ def _pay(
         # Only enlarge to an observed finite stock when the entire order fits the budget.
         if (
             bill.maximum
+            and (offer.currency != "green" or session.account.autopilot.green_cert_quantity == "stock")
             and offer.stock
             and offer.stock > 1
             and offer.stock * bill.price <= min(ceiling, balance - reserve)
@@ -189,6 +163,19 @@ def _pay(
                 "调整份数后单价、商品或可购份数不一致。",
             )
             bill = revised
+    if (offer.currency == "green" and getattr(session, "cert_month", None)
+            and (bill.total > ceiling or balance - bill.total < reserve)):
+        # Never guess a back/close target. Only dismiss an identified bill with an
+        # unambiguous cancel control away from the purchase button.
+        cancel = modal.at("取消", optional=True)
+        require(cancel and 820 <= cancel[1] <= 940 and 300 <= cancel[0] <= 1080,
+                "绿票不足或触及保底，未能确认取消按钮，未付款。")
+        returned = _tap(session, modal, cancel)
+        validate_store(returned)
+        require(returned.green_tier() == offer.tier and returned.balance("green") == balance,
+                "取消后商店层级或绿票余额不符，停止兑换。")
+        session.log(f"{offer.name} 超出本月绿票余量或触及保底，跳过。")
+        return returned, balance
     require(bill.total <= ceiling and balance - bill.total >= reserve, "本轮预算不足或会低于保底。")
     if expiry:
         require(expiry > datetime.now(UTC) + timedelta(minutes=1), "即将关店，已取消付款。")
@@ -267,14 +254,26 @@ def activity_shop_redeem(session: LiveSession) -> str:
         "缺少活动名、清单或活动币额度。",
     )
     require(session.remaining > 0, "本轮操作额度不足。")
+    rotation = getattr(session, "rotation_event", None)
+    allowance = policy.max_event_spend
+    previous = set()
+    if rotation:
+        usage = session.ledger.event_usage(session.account)
+        allowance = min(allowance - usage["spent"], rotation["event_budget"])
+        if allowance <= 0 or usage["sold_out"]:
+            return "本期已售罄或今日活动币额度已用尽。"
+        previous.update(usage["paid"])
     page = _open_activity(session, event, shop)
     expiry = page.event_store(shop)
+    if rotation:
+        require(expiry == datetime.fromisoformat(rotation["event_window"]["shop_end"]),
+                "游戏内关店时间与本期轮换不符，不兑换。")
 
     def validate(observation: Page) -> None:
         require(observation.event_store(shop) == expiry, "活动商店或关店时间发生变化。")
 
     balance = page.balance("event")
-    available = min(policy.max_event_spend, balance)
+    available = min(allowance, balance)
     paid: set[tuple[str, bool]] = set()
     last_page = None
     spent = 0
@@ -298,7 +297,8 @@ def activity_shop_redeem(session: LiveSession) -> str:
             (
                 item
                 for item in _event_offers(page, policy)
-                if (item.name, item.infinite) not in paid and item.unit_price <= available - spent
+                if (item.name, item.infinite) not in paid and item.name not in previous
+                and item.unit_price <= available - spent
             ),
             None,
         )
@@ -323,6 +323,8 @@ def activity_shop_redeem(session: LiveSession) -> str:
         )
         spent += before - balance
         paid.add((offer.name, offer.infinite))
+        if rotation:
+            previous.add(offer.name)
         last_page = None
     return f"已核验 {len(paid)} 笔，共 {spent} 活动币。未核实全店售罄。"
 
@@ -334,16 +336,17 @@ def _select_certificate(session: LiveSession, page: Page, currency: str) -> Page
     return page
 
 
-def _yellow(session: LiveSession, page: Page, reserve: int) -> Page:
-    require(session.remaining >= len(YELLOW_PACKS), "黄票整套需要五笔操作额度。")
+def _yellow(session: LiveSession, page: Page, reserve: int, done: int = 0) -> Page:
+    packs = YELLOW_PACKS[done:]
+    require(session.remaining >= len(packs), "黄票整套剩余操作额度不足。")
     page = _select_certificate(session, page, "yellow")
     balance = page.balance("yellow")
-    require(balance >= 258 + reserve, "黄票不足以兑换整套并保留保底。")
+    require(balance >= sum(pack[2] for pack in packs) + reserve, "黄票不足以兑换整套并保留保底。")
 
     def validate(observation: Page) -> None:
         require(observation.selected("yellow"), "高级凭证区未选中。")
 
-    for tier, (name, _, cost) in enumerate(YELLOW_PACKS, start=1):
+    for tier, (name, _, cost) in enumerate(packs, start=done + 1):
         try:
             hits = [r for r in page.rows if _name(r) == name and r.inside((370, 200, 1890, 1000))]
             require(len(hits) == 1, f"黄票第 {tier} 档商品不唯一或不可见。")
@@ -384,12 +387,13 @@ def _green_offers(page: Page, policy: AutopilotAccountPolicy, tier: int) -> list
     return offers
 
 
-def _green(session: LiveSession, page: Page, policy: AutopilotAccountPolicy) -> int:
+def _green(session: LiveSession, page: Page, policy: AutopilotAccountPolicy, month: dict | None = None) -> int:
     page = _select_certificate(session, page, "green")
     balance = page.balance("green")
-    ceiling = min(balance - policy.green_cert_reserve, policy.max_green_spend)
+    ceiling = min(balance - policy.green_cert_reserve, month["green_left"] if month else policy.max_green_spend)
     spent = 0
-    bought: set[tuple[int, str]] = set()
+    bought: set[tuple[int, str]] = {(t, name) for t, name in month["green_paid"]} if month else set()
+    skipped = set()
     last_page = None
     turns = 0
 
@@ -397,10 +401,15 @@ def _green(session: LiveSession, page: Page, policy: AutopilotAccountPolicy) -> 
         require(observation.selected("green"), "资质凭证区未选中。")
 
     while session.remaining > 0 and spent < ceiling and turns < 10:
+        if not cert_policy.has_green(policy, bought, skipped):
+            break
         tier = page.green_tier()
+        if tier > cert_policy.max_tier(policy):
+            break
         require(page.balance("green") == balance, "绿票余额变更。")
         offer = next(
-            (item for item in _green_offers(page, policy, tier) if (tier, item.name) not in bought),
+            (item for item in _green_offers(page, policy, tier)
+             if (tier, item.name) not in bought and (tier, item.name) not in skipped),
             None,
         )
         if offer:
@@ -415,14 +424,14 @@ def _green(session: LiveSession, page: Page, policy: AutopilotAccountPolicy) -> 
                 validate_store=validate,
             )
             spent += before - balance
-            bought.add((tier, offer.name))
+            (bought if before > balance else skipped).add((tier, offer.name))
             last_page = None
             continue
         next_button = page.at("进入下一层", optional=True) or page.at("进入下一阶段", optional=True)
         if (
             next_button
             and tier < 3
-            and any(_allowed_green(policy, name, tier + 1) for name in (*_GREEN, *_MATERIALS))
+            and any(_allowed_green(policy, name, tier + 1) for name in (*cert_policy.GREEN, *cert_policy.MATERIALS))
         ):
             page = _tap(session, page, next_button)
             require(page.green_tier() == tier + 1, "未能核实下一层。")
@@ -433,6 +442,34 @@ def _green(session: LiveSession, page: Page, policy: AutopilotAccountPolicy) -> 
             page = _advance(session, page)
         turns += 1
     return spent
+
+
+def _monthly_certs(session: LiveSession, page: Page, month: dict) -> str:
+    """Read the current balance on the device, never infer purchasing power from the planner."""
+    p = session.account.autopilot
+    require(page.selected("green") or page.selected("yellow"), "未能确认当前凭证商店。")
+    reports = []
+    if month["yellow_left"]:
+        done = month["yellow_tiers"]
+        needed = p.yellow_cert_reserve + month["yellow_left"]
+        if session.remaining < len(YELLOW_PACKS) - done:
+            reports.append("共享提交额度不足以完成黄票剩余档位，未开始兑换")
+        elif page.balance("yellow") < needed:
+            reports.append(f"保留 {p.yellow_cert_reserve} 黄票后不足整套，未购买")
+        else:
+            page = _yellow(session, page, p.yellow_cert_reserve, done)
+            reports.append(f"本次扣减 {month['yellow_left']} 黄票，本月已核实 258 黄票换 38 抽")
+    elif month["yellow_manual"]:
+        reports.append("黄票含人工核实记录，本月不自动补档")
+    if month["green_left"]:
+        if not session.remaining:
+            reports.append("本轮提交额度已用尽，未兑换绿票")
+        elif page.balance("green") <= p.green_cert_reserve:
+            reports.append(f"已达 {p.green_cert_reserve} 绿票保底，未购买")
+        else:
+            spent = _green(session, page, p, month)
+            reports.append(f"本次扣减 {spent} 绿票，本月已用 {month['green_spent'] + spent}/{p.max_green_spend}")
+    return "。".join(reports) + "。"
 
 
 def cert_redeem(session: LiveSession) -> str:
@@ -447,12 +484,22 @@ def cert_redeem(session: LiveSession) -> str:
         policy.enabled and policy.allow_cert_redeem and (green or yellow),
         "未授权凭证兑换或未设置额度。",
     )
-    require(session.remaining >= (5 if yellow else 1), "本轮剩余额度不足以执行凭证兑换。")
+    month = None
+    if policy.cert_rotation:
+        reviewed = session.cert_month
+        require(reviewed, "缺少凭证商店月度演练。")
+        month = cert_policy.scope(policy, session.ledger.cert_usage(session.account, reviewed["period"]))
+        require(cert_policy.permits(reviewed, month), "凭证月度额度与演练不符。")
+        if not cert_policy.actionable(month):
+            return "已按本月回执排除完成的凭证兑换。"
+    require(session.remaining >= (5 if yellow and not month else 1), "本轮剩余额度不足以执行凭证兑换。")
     home = Page(session.home())
     home.clear()
     store = _tap(session, home, home.at("采购中心"), wait=3)
     store.clear()
     page = _tap(session, store, store.at("凭证交易所", (1080, 115, 1410, 202)))
+    if month:
+        return _monthly_certs(session, page, month)
     if yellow:
         page = _yellow(session, page, policy.yellow_cert_reserve)
         session.log("黄票五档均已回读，共扣减 258 黄票，合计 38 抽。")

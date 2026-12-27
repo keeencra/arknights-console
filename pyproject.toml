@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arknights-console"
-version = "0.1.2"
+version = "0.1.3"
 description = "Open-source local operations dashboard & Autopilot companion for Arknights + MAA."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -19,8 +19,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+tracking = ["numpy>=1.26,<3"]
 riic = ["numpy>=1.26,<3", "onnxruntime>=1.20,<2"]
+rewards = ["opencv-python-headless>=4.10,<5"]
 dev = [
+  "opencv-python-headless>=4.10,<5",
   "pytest>=8.3.0,<9.0.0",
   "httpx>=0.27.0,<1.0.0",
   "ruff>=0.8.0,<1.0.0",
@@ -33,7 +36,7 @@ arknights-console = "server.cli:main"
 include = ["core*", "server*"]
 
 [tool.setuptools.package-data]
-"core.services" = ["module_catalog.json", "training_catalog.json"]
+"core.services" = ["module_catalog.json", "module_missions.json", "training_catalog.json", "combat_stats.json", "combat_waves.json", "combat_views.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -16,6 +16,7 @@ from core.config import AccountConfig
 from core.planners.modules import Plan, PlanError, Target, estimate
 from core.services.accounts import read_account_snapshot
 from core.services.local_files import checked_path, save_model
+from core.services.module_conditions import conditions
 from core.services.overview import resolve_account_dir
 from core.services.skland import attach
 
@@ -54,6 +55,8 @@ def _level(op: dict, module: str) -> int | None:
     if isinstance(raw, dict):
         entry = raw.get(module)
         if entry is not None:
+            if isinstance(entry,dict) and any(entry.get(key,module) != module for key in ("id","equipId")):
+                return None
             raw = [dict(entry, id=module) if isinstance(entry, dict)
                    else {"id": module, "level": entry}]
         else:
@@ -62,10 +65,14 @@ def _level(op: dict, module: str) -> int | None:
     entries.append(op.get("module"))
     levels = set()
     for row in entries:
-        if not isinstance(row, dict) or (row.get("id") or row.get("equipId")) != module:
+        if not isinstance(row, dict) or module not in (row.get("id"), row.get("equipId")):
             continue
+        if any(row.get(key,module) != module for key in ("id","equipId")):
+            return None
         value = row.get("level", row.get("stage"))
-        if type(value) is not int or not 0 <= value <= 3 or row.get("locked") is True:
+        if (type(value) is not int or not 0 <= value <= 3
+                or type(row.get("stage",value)) is not int or row.get("stage",value) != value
+                or ("locked" in row and row["locked"] is not (value == 0))):
             return None
         levels.add(value)
     return levels.pop() if len(levels) == 1 else None
@@ -85,6 +92,7 @@ def _options(roster: dict, saved: Plan) -> dict[str, dict]:
             continue
         options[mid] = {
             **spec,
+            "conditions": conditions(mid),
             "name": op["name"] if op else spec["operator"],
             "owned": bool(op),
             "elite": op["elite"] if op else None,
@@ -148,7 +156,8 @@ def module_report(
         if edit is not None:
             if edit.account_id != account_id or edit.revision != revision():
                 raise PlanError("账号、导出或计划已变化，请重新读取后再编辑。")
-            plan = Plan(reserve=edit.reserve, targets=sorted(edit.targets, key=lambda t: t.priority))
+            plan = Plan(reserve=edit.reserve, confirmed=edit.confirmed,
+                        targets=sorted(edit.targets, key=lambda t: t.priority))
             for target in plan.targets:
                 if not options.get(target.module, {}).get("owned") and target not in book.plan.targets:
                     raise PlanError("仅能为本号导出中已持有的干员新增或修改模组目标。")

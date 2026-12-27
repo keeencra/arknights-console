@@ -3,9 +3,12 @@ import type { AccountConfigItem, AppConfigPayload, BatchOptions, HealthResponse 
 import { BatchControls, BatchProgress, defaults, validBatch } from './BatchControls'
 import { AutopilotReview, PendingReview } from './AutopilotReview'
 import { formatTime } from './DataSource'
-import { stepLabel, type useAutopilot } from './useAutopilot'
+import { ReportPanel, outcomeLabels } from './RunMonitor'
+import { hasEventRotation } from './EventRotationSettings'
+import { dailySteps, hasCertRotation, rewards, stepLabel, type useAutopilot } from './useAutopilot'
 
 interface Props {
+  reportTarget: { day: string } | null
   health: HealthResponse
   monitor: ReturnType<typeof useAutopilot>
   onEmergencyChanged: () => void
@@ -16,12 +19,6 @@ interface Props {
 const stateLabels: Record<string, string> = {
   idle: '待命', running: '执行中', completed: '执行结束', partial: '部分完成',
   not_executed: '未执行', pending: '待核实', stopped: '已停止', failed: '执行失败',
-}
-const outcomeLabels: Record<string, string> = {
-  observed: '已查看',
-  verified: '已核验', partial: '部分完成', pending: '待核实', blocked: '已拦截',
-  stopped: '已停止', failed: '失败', skipped: '已跳过',
-  manual_applied: '人工确认已生效', manual_not_applied: '人工确认未生效',
 }
 
 async function getConfig(signal?: AbortSignal): Promise<AppConfigPayload> {
@@ -44,7 +41,7 @@ async function request(url: string, payload?: object, method = 'POST') {
 }
 
 export default function AutopilotPanel({
-  health, monitor, onEmergencyChanged, onNavigate, onOpenSettings,
+  health, monitor, onEmergencyChanged, onNavigate, onOpenSettings, reportTarget,
 }: Props) {
   const { status, running, unavailable, refresh } = monitor
   const [config, setConfig] = useState<AppConfigPayload | null>(null)
@@ -54,6 +51,8 @@ export default function AutopilotPanel({
   const [submitted, setSubmitted] = useState<string | null>(null)
   const locked = useRef(false)
   const plan = status?.last_plan
+  const timer = status?.rotation_timer
+  const checkpoint = status?.checkpoint
   const [continuous, setContinuous] = useState(false)
   const [options, setOptions] = useState(defaults)
   const invalid = continuous && !validBatch(options)
@@ -61,6 +60,9 @@ export default function AutopilotPanel({
     (Object.keys(defaults) as (keyof BatchOptions)[]).some(k => plan?.batch?.[k] !== options[k]))
   const pending = status?.pending ?? []
   const accounts = config?.accounts.filter(a => a.enabled && !a.archived) ?? []
+  const queue = accounts.filter(a => a.autopilot.enabled && a.autopilot.rotate &&
+    (a.autopilot.reward_claims.length || hasCertRotation(a.autopilot) || hasEventRotation(a.autopilot) || dailySteps.some(r => a.autopilot.daily[r.id])))
+    .sort((a, b) => a.autopilot.rotation_order - b.autopilot.rotation_order)
   const demo = health.forced_demo || health.demo_mode || health.account_count === 0
   const readOnly = health.read_only_mode || status?.read_only_mode || config?.safety.read_only_mode
   const stopped = health.emergency_stop || status?.emergency_stop
@@ -70,6 +72,7 @@ export default function AutopilotPanel({
     : stopped ? '已急停，请先核实任务状态。'
     : readOnly ? '只读模式仅可演练。需要实机执行时，请在设置向导中关闭只读并重新演练。'
     : pending.length ? '请先核实上次执行结果。'
+    : timer?.armed && plan?.rotation?.mode === 'timed' ? '已有定时授权，请先取消后再启用新计划。'
     : changed || invalid ? '连续设置已变化，请重新演练。'
     : submitted && submitted === plan?.plan_id ? '本次计划已提交。请核实结果，勿重复执行。'
     : null
@@ -120,10 +123,22 @@ export default function AutopilotPanel({
     if (blocked || !id || plan?.plan_id !== id || locked.current) return
     setSubmitted(id)
     void perform(async () => {
-      await request('/api/autopilot/run', { plan_id: id, confirm: true, confirm_spend: spend, confirm_batch: !!plan.batch })
-      return '执行请求已受理。请查看下方逐项核验结果。'
+      const result = await request('/api/autopilot/run', { plan_id: id, confirm: true, confirm_spend: spend,
+        confirm_batch: !!plan.batch, confirm_rotation: !!plan.rotation })
+      return result.state === 'armed' ? '定时轮换已启用。请保持客户端后台运行。' : '执行请求已受理。请查看下方逐项核验结果。'
     })
   }
+
+  const previewAccount = (account: AccountConfigItem, scope: 'reward' | 'daily') => perform(async () => {
+    const url = '/api/autopilot/dry-run?' + scope + '_account_id=' + encodeURIComponent(account.id)
+    const data = await request(url)
+    return account.name + ' · 已单独演练 ' + data.plan.total_actions + (scope === 'daily' ? ' 项日常' : ' 项领奖') + '，未操作游戏。'
+  })
+
+  const previewRotation = (mode: 'now' | 'timed' | 'resume') => perform(async () => {
+    const data = await request('/api/autopilot/dry-run?rotation=' + mode)
+    return '已演练 ' + data.plan.rotation.queue.length + ' 个账号、' + data.plan.total_actions + ' 项日常，未启动设备。'
+  })
 
   const resolve = (id: string, applied: boolean) => {
     if (health.demo_mode || health.forced_demo || disabled || !pending.some(record => record.id === id)) return
@@ -142,12 +157,14 @@ export default function AutopilotPanel({
 
   return (
     <div className="stack autopilot">
+      {status?.monitor && <ReportPanel status={status} data={status.monitor} target={reportTarget}
+        accounts={accounts} offline={unavailable} refresh={refresh} />}
       <section className="card">
         <div className="card-head">
           <div>
             <h2>策略演练</h2>
             <p className="muted-small">
-              {__LOCAL_EDITION__ ? '仅在本机推演，不会派发任务或消耗游戏资源。' : '中文官服与 B 服 · 请打开游戏首页，确认后执行。'}
+              {__LOCAL_EDITION__ ? '仅在本机推演，不会派发任务或消耗游戏资源。' : '中文官服与 B 服 · 仅日常轮换可按授权自动登录，其他计划请先打开游戏首页。'}
             </p>
           </div>
           <div className="head-tags">
@@ -164,10 +181,10 @@ export default function AutopilotPanel({
           value={options} change={setOptions} />}
         <div className="toolbar">
           <button className="btn btn-primary" disabled={disabled || invalid} onClick={() => void preview()}>
-            {continuous ? '生成连续演练' : '生成演练计划'}
+            {continuous ? '生成连续演练' : '生成全部演练计划'}
           </button>
           <button className="btn" disabled={busy || running || health.forced_demo} onClick={onOpenSettings}>
-            绑定账号与设备
+            设置账号、设备与日常
           </button>
           <button className="btn" onClick={() => onNavigate('routine')}>配置凭证与保全</button>
           <button className="btn" onClick={() => onNavigate('event')}>配置推图与商店</button>
@@ -187,7 +204,21 @@ export default function AutopilotPanel({
                     UID {acc.autopilot.expected_uid || '未绑定'} · 设备 {acc.emulator.adb_endpoint || '未绑定'}
                     {' · '}{config.safety.allow_spend_currency ? '允许按额度消费' : '禁止货币消费'}
                   </p>
+                  <p className="muted-small">日常托管 · {dailySteps.filter(r => acc.autopilot.daily[r.id])
+                    .map(r => r.id !== 'material_farm' ? r.name : acc.autopilot.daily.material_mode === 'modules'
+                      ? '按模组目标刷取' : acc.autopilot.daily.material_mode === 'training'
+                      ? '按培养目标刷取' : acc.autopilot.daily.material_mode === 'demand' ? '按需刷材料' : r.name).join('、') || '未启用'}</p>
+                  <p className="muted-small">日常领奖 · {rewards.filter(r => acc.autopilot.reward_claims.includes(r.id))
+                    .map(r => r.name).join('、') || '未启用'}</p>
                 </div>
+                {!continuous && acc.autopilot.enabled && (!!acc.autopilot.reward_claims.length || dailySteps.some(r => acc.autopilot.daily[r.id])) &&
+                  <button className="btn btn-sm" disabled={disabled} onClick={() => void previewAccount(acc, 'daily')}>
+                    仅演练本号日常
+                  </button>}
+                {!continuous && acc.autopilot.enabled && !!acc.autopilot.reward_claims.length &&
+                  <button className="btn btn-sm" disabled={disabled} onClick={() => void previewAccount(acc, 'reward')}>
+                    仅演练本号领奖
+                  </button>}
                 <button className="btn btn-sm" disabled={disabled || invalid} onClick={() => void preview(acc)}>
                   {acc.autopilot.enabled ? '移出演练' : '加入演练'}
                 </button>
@@ -199,6 +230,52 @@ export default function AutopilotPanel({
         {error && <p className="alert" role="alert">{error}</p>}
         {status?.last_error && <p className="text-warn">{status.last_error}</p>}
       </section>
+
+      {config && <section className="card rotation-card">
+        <div className="card-head">
+          <div>
+            <h2>日常轮换 · {queue.length} 个账号</h2>
+            <p className="muted-small">{config.rotation.times.length
+              ? '北京时间 ' + config.rotation.times.join(' / ') + ' · 授权 ' + config.rotation.days + ' 天'
+              : '未设置启动时点'} · 每号每轮最多重试 {config.rotation.retry_limit} 次</p>
+          </div>
+          <span className={'tag ' + (timer?.armed ? 'tag-running' : '')}>{timer?.armed ? '定时已启用' : '定时未启用'}</span>
+        </div>
+        {queue.length ? <ol className="rotation-queue">{queue.map(a =>
+          <li key={a.id}><strong>{a.name}</strong><span>{a.autopilot.auto_login ? a.autopilot.launch_instance
+            ? '启动实例 ' + a.emulator.instance_index + ' 并登录' : '自动登录' : '仅限首页'}
+            {hasCertRotation(a.autopilot) && ' · 凭证商店'}
+            {!!a.autopilot.reward_claims.length && ' · 领奖 ' + a.autopilot.reward_claims.length + ' 项'}
+            {hasEventRotation(a.autopilot) && ' · ' + a.autopilot.event_name}</span></li>)}</ol>
+          : <p className="note-line">请在设置向导中加入策略演练和日常轮换，至少勾选一项日常、领奖、凭证商店或限时活动。每号需要独立的 UID 和设备。</p>}
+        {timer?.armed && <p className="note-line">下次启动（北京时间） {timer.next_slot?.slice(0, 16).replace('T', ' ')} · 剩余 {timer.remaining} 次</p>}
+        <p className="muted-small">卡死检测 {config.rotation.stall_seconds} 秒 · 断线重连{config.rotation.reconnect ? '开启' : '关闭'}
+          {' · '}闪退重启{config.rotation.restart_crashed ? '仅限自动登录账号' : '关闭'} · 断点保存{config.rotation.resume_tasks ? '开启' : '关闭'}</p>
+        {checkpoint && <div className="panel resume-panel">
+          <div><strong>轮换断点</strong>
+            {checkpoint.available ? <>
+              <p>{accounts.find(a => a.id === checkpoint.account_id)?.name || checkpoint.account_id} · {stepLabel(checkpoint.step)}
+                {' · '}待复查 {checkpoint.remaining} 项 · 剩余 {checkpoint.budget} 次提交</p>
+              <p className="muted-small">{formatTime(checkpoint.updated)} 保存 · 续跑前重新检查回执和额度。新一轮完整轮换开始后将替换此断点。</p>
+            </> : <p className="text-warn">{checkpoint.reason}</p>}
+          </div>
+          {checkpoint.available && <button className="btn btn-primary" disabled={disabled || continuous || !!stopped}
+            onClick={() => void previewRotation('resume')}>演练断点续跑</button>}
+        </div>}
+        <p className="muted-small">{timer?.message} {__LOCAL_EDITION__ ? '本地版仅演练。' : '按顺序逐号执行，退出后台或修改配置会撤销定时授权。'}</p>
+        <div className="toolbar">
+          <button className="btn" disabled={disabled || continuous || !queue.length} onClick={() => void previewRotation('now')}>演练即时轮换</button>
+          <button className="btn" disabled={disabled || continuous || !queue.length || !config.rotation.times.length}
+            onClick={() => void previewRotation('timed')}>演练定时轮换</button>
+          <button className="btn" disabled={busy || running || health.forced_demo} onClick={onOpenSettings}>设置顺序与时点</button>
+          {!__LOCAL_EDITION__ && timer?.armed && <button className="btn btn-danger" disabled={busy}
+            onClick={() => void perform(async () => {
+              await request('/api/autopilot/rotation/cancel')
+              return '已取消后续轮换，不中断当前执行。'
+            })}>取消后续轮换</button>}
+        </div>
+        {continuous && <p className="text-warn">请先关闭连续演练，再单独演练轮换。</p>}
+      </section>}
 
       {!running && !!pending.length && (
         <section className="card">
@@ -218,7 +295,7 @@ export default function AutopilotPanel({
       {status && (running || status.results.length > 0) && (
         <section className="card">
           <h2>{running ? '执行进度' : '上次结果'}</h2>
-          <p className="muted-small">{running ? status.batch?.waiting_until ? '等待下一轮' : stepLabel(status.current_step) : formatTime(status.last_run_at)}</p>
+          <p className="muted-small">{running ? status.batch?.waiting_until ? '等待下一轮' : [status.current_account, stepLabel(status.current_step)].filter(Boolean).join(' · ') : formatTime(status.last_run_at)}</p>
           <div className="job-list">
             {status.results.map((result, i) => (
               <div className="plan-row" key={i}>
@@ -227,7 +304,7 @@ export default function AutopilotPanel({
                   <p className="muted-small">{result.message}</p>
                 </div>
                 <span className={'tag ' + (result.outcome === 'verified' && result.verified_count > 0
-                  ? 'tag-success' : ['skipped', 'observed'].includes(result.outcome) || result.outcome.startsWith('manual_') ? '' : 'tag-error')}>
+                  ? 'tag-success' : ['skipped', 'observed', 'already_claimed'].includes(result.outcome) || result.outcome.startsWith('manual_') ? '' : 'tag-error')}>
                   {result.outcome === 'verified' && !result.verified_count
                     ? '待核实' : outcomeLabels[result.outcome] ?? '待核实'}
                   {result.verified_count > 0 && ' · 核验 ' + result.verified_count + ' 次'}
