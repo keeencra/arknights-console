@@ -1,16 +1,16 @@
-# 使用教程 · v0.1.2 安装与 v0.1.3 源码预览
+# 使用教程 · v0.1.3
 
 [返回首页](../README.md) · [从旧版首次升级](#从旧版首次升级) · [三种更新模式](#检查更新) · [版本变化](../CHANGELOG.md)
 
-**版本范围**　下方安装与校验步骤适用于 v0.1.2。模组任务路线、特殊关卡与日常计划演练见 v0.1.3 源码。Windows 本地版仅提供托管演练，主动执行仅限开发版。
+**版本范围**　v0.1.2 用户可从「版本更新」升级。新版支持模组任务路线、特殊关卡与日常计划演练。Windows 本地版仅提供托管演练，主动执行仅限开发版。
 
 **v0.1.1 只能检测和提示更新。** 已有档案的用户请先阅读下方迁移步骤。新用户完成校验后可直接[安装并启动](#首次安装)。
 
 ## 安装与校验
 
-适用于 Windows 10 / 11 x64。从 [GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.2) 或 [夸克网盘](https://pan.quark.cn/s/8a32daccc2ed) 下载以下三个同名文件，放在同一目录。GitHub 的 `Source code` 是开发用源码，玩家请选择文件名含 `windows-x64` 的 ZIP。
+适用于 Windows 10 / 11 x64。从 [GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.3) 或 [夸克网盘](https://pan.quark.cn/s/86623a903d54) 下载以下三个同名文件，放在同一目录。GitHub 的 `Source code` 是开发用源码，玩家请选择文件名含 `windows-x64` 的 ZIP。
 
-[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/8a32daccc2ed)
+[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.3/arknights-console-v0.1.3-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.3/arknights-console-v0.1.3-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.3/arknights-console-v0.1.3-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/86623a903d54)
 
 - `.zip` 是完整便携客户端。**不含 MAA、模拟器或游戏。** 体验示例和导入已有档案可直接使用，采集游戏数据请另看[实机准备](#可选实机识别)。
 - `.zip.sha256` 记录 ZIP 摘要。请核对本页公布的值，尤其是从网盘下载时。
@@ -19,8 +19,8 @@
 在下载目录打开 PowerShell，运行以下命令核对文件名和 SHA-256。若有报错，请停止安装并从正式发布页重新下载。
 
 ```powershell
-$zip = 'arknights-console-v0.1.2-local-windows-x64.zip'
-$expected = 'ef7ebd17b28bef579223f0286fd13f543347ea2297367a16d467aa072d41fa9e'
+$zip = 'arknights-console-v0.1.3-local-windows-x64.zip'
+$expected = '246985ef00d67567f172134a7eb25fe1fe6116e67aac76602ded262634acb737'
 $line = (Get-Content -LiteralPath "$zip.sha256" -Raw -ErrorAction Stop).Trim()
 if ($line -cne "$expected  $zip" -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
     throw '文件名或 SHA-256 不匹配，请重新下载'
@@ -37,7 +37,7 @@ if ($line -cne "$expected  $zip" -or (Get-FileHash -LiteralPath $zip -Algorithm 
 @'
 const crypto = require('node:crypto')
 const fs = require('node:fs')
-const name = 'arknights-console-v0.1.2-local-windows-x64.zip'
+const name = 'arknights-console-v0.1.3-local-windows-x64.zip'
 const digest = crypto.createHash('sha256').update(fs.readFileSync(name)).digest('hex')
 const key = '97c03f5cc4a317e79f8bbbbcaea465605849b6ef756887c5a36e03e0c3909f0f'
 const der = Buffer.from('302a300506032b6570032100' + key, 'hex')
@@ -60,7 +60,7 @@ console.log('Signature OK')
 2. **备份原档案。** 将原 `config.json` 和完整 `data` 文件夹复制到安全的本地备份目录。有自定义 `data_dir` 时，备份该路径实际指向的文件夹。不要仅依赖界面快照。
 3. **校验并解压。** 按[安装与校验](#安装与校验)核对三份文件，把 ZIP 完整解压到新的可写目录，保留新版 `_internal`。先不要启动，也不要把旧程序覆盖到新目录。
 4. **迁移配置和数据。** 默认安装把旧 `config.json` 和整个 `data` 复制到新版 `start.bat` 所在目录。相对路径以配置文件所在目录为基准，按原相对位置复制数据。若 `data_dir` 是固定绝对路径，沿用该路径，只复制配置，切勿同时运行两个版本。
-5. **启动并核对。** 双击新版 `start.bat`，确认顶部版本为 v0.1.2。逐个检查账号、干员、仓库、培养计划、班表和森空岛关联。若手记未显示，选中对应账号后用「预览恢复」核对，再点「确认恢复本号手记」。过期或已撤销的授权需重新登录。
+5. **启动并核对。** 双击新版 `start.bat`，确认顶部版本为 v0.1.3。逐个检查账号、干员、仓库、培养计划、班表和森空岛关联。若手记未显示，选中对应账号后用「预览恢复」核对，再点「确认恢复本号手记」。过期或已撤销的授权需重新登录。
 6. **选择以后的更新方式。** 打开顶部「版本更新」。默认全自动，若曾关闭「每天自动检查正式版」，请按需重新勾选。以后始终从这份 `start.bat` 启动。
 
 若出现空档案，请先退出新版后台，核对配置文件位置、`data_dir` 和目录层级，避免重新配置覆盖原数据。手动迁移期间发现问题可退出新版，使用保留的旧目录和备份。不要同时启动新旧版本。

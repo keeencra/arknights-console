@@ -1,14 +1,14 @@
 # 更新记录
 
-## v0.1.3 · 源码更新 · 2026-12-27
+## [v0.1.3](https://github.com/keeencra/arknights-console/releases/tag/v0.1.3) · 2026-12-27
 
-**Windows 本地版可以演练日常计划，查看模组任务、路线与场地机制。主动托管仅限开发版。** 旧配置升级后新增权限默认关闭。便携包发布后，v0.1.2 用户可在「版本更新」检查新版。更早版本请按[迁移步骤](docs/USER_GUIDE.md#从旧版首次升级)手动升级。
+**Windows 本地版可以演练日常计划，查看模组任务、路线与场地机制。主动托管仅限开发版。** 旧配置升级后新增权限默认关闭。v0.1.2 用户可在「版本更新」检查新版。更早版本请按[迁移步骤](docs/USER_GUIDE.md#从旧版首次升级)手动升级。
 
 - 「模组培养」可核对 986 项任务条件，查看 592 关的路线、波次与条件出场。280 个特殊关卡均已核对公开地图。
 - 「策略演练与台账」可以按账号预演公招、基建、理智、领奖、商店和培养计划，核对预算、保留量和限制原因。
 - 新增 40 类场地规则，修复 3-7 推荐箱位的地图差异。16-16 增加非整格位移、纵移、缩放和矿道格高校正设置。校准与动态作战使用合成画面验证，未做真实设备验收。
 
-[最新 Windows x64 正式版](https://github.com/keeencra/arknights-console/releases/latest) · [校验与签名](docs/USER_GUIDE.md#安装与校验)
+[下载 Windows x64 便携包](https://github.com/keeencra/arknights-console/releases/download/v0.1.3/arknights-console-v0.1.3-local-windows-x64.zip) · [夸克网盘](https://pan.quark.cn/s/86623a903d54) · [校验与签名](docs/USER_GUIDE.md#安装与校验)
 
 ### 日常托管功能与开发版执行范围
 

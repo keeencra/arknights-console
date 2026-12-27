@@ -2,14 +2,16 @@
 
 从 MAA 导入干员和仓库，算清一个培养目标还差哪些材料，排好下一班基建人员。支持多个独立档案，日常规划在 Windows 本机完成。
 
-**[v0.1.3 源码进度](CHANGELOG.md)**　在「模组培养」查看 592 关路线与波次，在「策略演练与台账」按账号核对日常计划。Windows 本地版仅提供托管演练，主动执行仅限开发版。
+**[v0.1.3 更新亮点](CHANGELOG.md)**　在「模组培养」查看 592 关路线与波次，在「策略演练与台账」按账号核对日常计划。Windows 本地版仅提供托管演练，主动执行仅限开发版。
 
-## [v0.1.2 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.2) · Windows 10 / 11 x64
+## [v0.1.3 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.3) · Windows 10 / 11 x64
 
-**[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.2/arknights-console-v0.1.2-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/8a32daccc2ed)**
+**[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.3/arknights-console-v0.1.3-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.3/arknights-console-v0.1.3-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.3/arknights-console-v0.1.3-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/86623a903d54)**
 
-[完整使用教程](docs/USER_GUIDE.md) · [安装与校验](docs/USER_GUIDE.md#安装与校验) · [更新说明](CHANGELOG.md)
+[完整使用教程](docs/USER_GUIDE.md) · [安装与校验](docs/USER_GUIDE.md#安装与校验) · [更新说明](CHANGELOG.md) · [爱发电更新合集](https://afdian.com/album/6c43f84400d811f2ad97525400c8052f)
 
+> **正在用 v0.1.2？** 在顶部「版本更新」检查新版。
+>
 > **正在用 v0.1.1？请先[手动升级一次](docs/USER_GUIDE.md#从旧版首次升级)。** 旧版只能提示更新。先导出手记、退出后台，备份 `config.json` 和完整数据目录。将新版解压到新目录，迁移档案后再运行 `start.bat`。以后仍用这个入口启动。
 >
 > **首次使用**　完整解压 ZIP，双击 `start.bat`。想先体验示例，请打开 `start-demo.bat`。无需 Python、Node.js 或 AI 服务。实机同步需要你另行[下载 MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases)。
@@ -26,7 +28,7 @@
 
 如果旧版已关闭「每天自动检查正式版」，迁移后仍保持关闭。需要自动更新时请重新勾选。下载或校验失败会保留当前版本，新版试启动失败会自动回退。[了解备份、授权和回退](docs/USER_GUIDE.md#备份与升级)
 
-**ZIP 的 SHA-256**　`ef7ebd17b28bef579223f0286fd13f543347ea2297367a16d467aa072d41fa9e`
+**ZIP 的 SHA-256**　`246985ef00d67567f172134a7eb25fe1fe6116e67aac76602ded262634acb737`
 
 ![常规培养页面，使用示例档案对照当前练度、培养目标和库存缺口](docs/images/training.png)
 
@@ -36,7 +38,7 @@
 2. 在「新手引导」点击「导入本地数据」，到「运行与档案」核对当前账号、干员数量和仓库更新时间。
 3. 在「常规培养」添加一名已有干员，填写目标，查看材料缺口并保存。切换到「模组培养」可以单独规划模组阶段。
 
-安装和升级前请阅读[版本说明](https://github.com/keeencra/arknights-console/releases/tag/v0.1.2)。下载区域中的 **Source code** 是源码归档，玩家请选择文件名含 `windows-x64` 的 ZIP。
+安装和升级前请阅读[版本说明](https://github.com/keeencra/arknights-console/releases/tag/v0.1.3)。下载区域中的 **Source code** 是源码归档，玩家请选择文件名含 `windows-x64` 的 ZIP。
 
 ## 你可以做什么
 
