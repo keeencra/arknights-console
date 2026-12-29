@@ -6,7 +6,9 @@
 
 ## Windows 10 / 11 x64 · v0.1.5
 
-打开 [GitHub 正式版列表](https://github.com/keeencra/arknights-console/releases)，选择标明 **v0.1.5** 的条目。下载 `arknights-console-v0.1.5-local-windows-x64.zip` 及同名 `.sha256`、`.sig`。若列表尚无该版本，请等待正式上架。
+**[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/2d01c7ec3902)**
+
+[GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.5) · [爱发电更新动态](https://afdian.com/p/0e1f67ce039611f2a16b52540083324c)。请将 ZIP、同名 `.sha256` 和 `.sig` 一并保存到同一目录。夸克分享免提取码，展开目录时可能需要登录。
 
 [完整使用教程](docs/USER_GUIDE.md) · [安装与校验](docs/USER_GUIDE.md#安装与校验) · [更新说明](CHANGELOG.md) · [爱发电更新合集](https://afdian.com/album/6c43f84400d811f2ad97525400c8052f)
 

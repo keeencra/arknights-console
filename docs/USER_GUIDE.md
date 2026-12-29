@@ -8,7 +8,9 @@
 
 ## 安装与校验
 
-适用于 Windows 10 / 11 x64。前往 [GitHub 正式版列表](https://github.com/keeencra/arknights-console/releases)，找到标明 **v0.1.5** 的条目。请勿将其他版本的文件混用。
+适用于 Windows 10 / 11 x64。从 [GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.5) 或 [夸克网盘](https://pan.quark.cn/s/2d01c7ec3902) 获取 **v0.1.5**。如果旧版检查更新时连接失败，可先备份档案，再按[手动迁移步骤](#从旧版首次升级)升级。请勿将不同版本的文件混用。
+
+[下载 Windows 客户端](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip) · [校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip.sha256) · [发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip.sig)
 
 下载 `arknights-console-v0.1.5-local-windows-x64.zip` 及同名 `.sha256` 和 `.sig`，将三份文件放在同一目录。GitHub 的 `Source code` 是源码。
 

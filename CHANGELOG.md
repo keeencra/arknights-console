@@ -2,6 +2,8 @@
 
 ## v0.1.5 · 2026-12-29
 
+[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.5/arknights-console-v0.1.5-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/2d01c7ec3902) · [爱发电动态](https://afdian.com/p/0e1f67ce039611f2a16b52540083324c) · [安装与校验](docs/USER_GUIDE.md#安装与校验)
+
 **首页按游戏里的六类操作重新整理。** 作战、干员、基建、采购、任务和档案各有独立入口。按 `Ctrl+K` 搜索换班、模组、黄票等功能，原有页面链接仍可用。
 
 - 首次接入先填账号、服务器和 MAA 目录。保存后直接进入导入页，设备绑定和策略参数按需展开。
