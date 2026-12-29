@@ -12,11 +12,8 @@ from core.automation.ledger import exclusive_run
 from core.config import AccountConfig
 from core.planners.modules import PlanError
 from core.planners.training import Goal, TrainingPlan, catalog, estimate
-from core.services.accounts import read_account_snapshot
 from core.services.local_files import checked_path, save_model
-from core.services.modules import plan_file
-from core.services.overview import resolve_account_dir
-from core.services.skland import attach
+from core.services.plan_data import plan_file, snapshot
 
 
 class Edit(TrainingPlan):
@@ -44,7 +41,7 @@ def _mastery(skills, i):
     return value if type(value) is int and 0 <= value <= 3 else None
 
 
-def _options(box, saved: TrainingPlan) -> dict:
+def plan_options(box, saved: TrainingPlan) -> dict:
     db = catalog()["operators"]
     owned = {}
     for name, row in box.items():
@@ -79,65 +76,70 @@ def _options(box, saved: TrainingPlan) -> dict:
     return output
 
 
+def read_record(account: AccountConfig, data: Path) -> Record:
+    scope = plan_file(account, training=True)
+    path = checked_path(data, scope)
+    if not path.exists():
+        empty = TrainingPlan(targets=[], reserve=0, exp_reserve=0, craft=False)
+        return Record(scope=scope, version=0, plan=empty, saved_at=None)
+    record = Record.model_validate_json(path.read_bytes())
+    if record.scope != scope:
+        raise PlanError("档案与账号不一致，原计划已保留。")
+    return record
+
+
+def demo():
+    empty = TrainingPlan(targets=[], reserve=0, exp_reserve=0, craft=False)
+    record = Record(scope="demo", version=0, plan=empty, saved_at=None)
+    box = {
+        "拉普兰德": {
+            "char_id": "char_140_whitew",
+            "elite": 1,
+            "level": 65,
+            "skill_level": 6,
+            "skills": [0, 0],
+        },
+        "阿米娅": {"char_id": "char_002_amiya", "elite": 1, "level": 50},
+    }
+    stock = {
+        "4001": 240000,
+        "3223": 0,
+        "3222": 5,
+        "2001": 5,
+        "2002": 8,
+        "2003": 20,
+        "2004": 99,
+        "30064": 2,
+        "3303": 14,
+    }
+    sources = {key: {"source": "demo", "present": True} for key in ("box", "depot")}
+    record.plan.targets = [
+        Goal(
+            operator="char_140_whitew",
+            priority=1,
+            elite=2,
+            level=30,
+            skill=7,
+            mastery=[0, 1, 0],
+        )
+    ]
+    return record, box, stock, sources
+
+
 def report(
     account: AccountConfig | None, data: Path, edit: Edit | None = None, *, save: bool = False
 ) -> dict:
     if save and (account is None or edit is None):
         raise PlanError("演示仅供试算。")
     account_id = account.id if account else "demo-doctor"
-    scope = plan_file(account, training=True) if account else "demo"
     with exclusive_run([], data) if save else nullcontext():
-        empty = TrainingPlan(targets=[], reserve=0, exp_reserve=0, craft=False)
-        record = Record(scope=scope, version=0, plan=empty, saved_at=None)
         if account:
-            path = checked_path(data, scope)
-            if path.exists():
-                record = Record.model_validate_json(path.read_bytes())
-                if record.scope != scope:
-                    raise PlanError("档案与账号不一致，原计划已保留。")
-            snap, box = read_account_snapshot(account.id, resolve_account_dir(account, data))
-            sources = {
-                key: {k: snap[key][k] for k in ("source", "present", "synced_at", "updated_at")}
-                for key in ("box", "depot")
-            }
-            if snap["box"]["source"] != "maa_export":
-                box = {}
-            stock = {k: v for k, v in snap["depot_counts"].items() if type(v) is int}
+            record = read_record(account, data)
+            box, stock, sources, cloud = snapshot(account, data)
         else:
-            box = {
-                "拉普兰德": {
-                    "char_id": "char_140_whitew",
-                    "elite": 1,
-                    "level": 65,
-                    "skill_level": 6,
-                    "skills": [0, 0],
-                },
-                "阿米娅": {"char_id": "char_002_amiya", "elite": 1, "level": 50},
-            }
-            stock = {
-                "4001": 240000,
-                "3223": 0,
-                "3222": 5,
-                "2001": 5,
-                "2002": 8,
-                "2003": 20,
-                "2004": 99,
-                "30064": 2,
-                "3303": 14,
-            }
-            sources = {key: {"source": "demo", "present": True} for key in ("box", "depot")}
-            record.plan.targets = [
-                Goal(
-                    operator="char_140_whitew",
-                    priority=1,
-                    elite=2,
-                    level=30,
-                    skill=7,
-                    mastery=[0, 1, 0],
-                )
-            ]
-        cloud = attach(account, data, box) if account and box else None
-        options = _options(box, record.plan)
+            record, box, stock, sources = demo()
+            cloud = None
+        options = plan_options(box, record.plan)
         evidence = json.dumps([box, stock, sources], sort_keys=True).encode()
 
         def revision():
@@ -157,13 +159,14 @@ def report(
                     raise PlanError("未在本号导出中核对到干员，只能保留或移除原目标。")
         result = estimate(plan, options, stock)
         if save:
+            path = checked_path(data, record.scope)
             record = Record(
-                scope=scope, version=record.version + 1, saved_at=datetime.now(UTC), plan=plan
+                scope=record.scope, version=record.version + 1, saved_at=datetime.now(UTC), plan=plan
             )
             save_model(path, record)
             if Record.model_validate_json(path.read_bytes()) != record:
                 raise PlanError("回读失败，请重新读取并核实。")
-            options = _options(box, plan)
+            options = plan_options(box, plan)
         return {
             "account_id": account_id,
             "revision": revision(),

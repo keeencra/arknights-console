@@ -5,7 +5,8 @@ import { tabs } from './Terminal'
 import { useSkland } from './SklandDesk'
 import { RosterFile } from './RiicTools'
 
-type Step = [string,string,Tab|'settings'|'site'|'roster'|'app']
+// An explicit progress ID keeps previous checkmarks attached to their original steps.
+type Step = [string,string,Tab|'settings'|'site'|'roster'|'app',number?]
 type Lesson = {title:string; intro:string; steps:Step[]; trouble:string[]}
 const lessons:Record<string,Lesson> = {
   first: {
@@ -22,9 +23,28 @@ const lessons:Record<string,Lesson> = {
     title:'养成、刷图和兑换',intro:'把目标转成可核对的缺口，再决定今天刷什么。',
     steps:[
       ['建立目标','选择本号已持有的干员，填写目标等级、技能和专精。缺失的当前技能请回游戏核实，试算后再保存本号计划。','training'],
-      ['单独核算模组','核对精英阶段、信赖门槛和当前模组等级，按优先级分配材料。同一批库存用于两份计划时，请避免重复预算。','modules'],
-      ['核对本周预算','查看剿灭、保全、凭证与资源保留量。先看采集日期，缺失余额不要当成零。','modeDesk'],
-      ['验证收益','选择日期范围，点击关卡查看掉落。对比库存趋势时，记得合成、兑换和消耗也会影响净变化。','analytics'],
+      ['单独核算模组','核对精英阶段、信赖门槛和当前模组等级，保存本号计划。打开「培养总预算」核对两份计划的共同缺口。','modules'],
+      ['设定培养期限','可给每个干员目标和模组培养步骤填写北京时间截止时间。保存后到「培养总预算」查看每日理智、拟用药量与延期风险。先按优先级，同档先看截止时间，再按偏好。逾期仍在原授权内继续。','growthBudget',15],
+      ['按总预算备料','选择优先级、同档顺序和配方后带入日常设置，分别勾选刷取、合成。开启资源补缺可补龙门币、作战记录、技巧概要和芯片。','growthBudget',2],
+      ['核对关卡开放日历','资源补缺默认按国服周表选关，北京时间 04:00 换日。可点「刷新官网公告」核对来源和时段。勾选「自动获取官网全开放公告」并保存后定期检查，手动时段优先。未开放时先补其他缺口，跨天培养在授权期内等相关关卡开放后复核。','settings',12],
+      ['跟随限时活动补缺','开启刷材料、按培养总预算清理智和双芯片生产与专项兑换。在「刷新限时活动」核对时段、掉落与商品，再勾选自动活动补缺。活动普通关单独授权，默认只刷材料。要兑换请同时设置每日支出和单份上限，需补币时再设置补币场次。','settings',13],
+      ['按掉落样本比较关卡','在资源补缺下开启刷材料和按培养总预算自动清理智，勾选「使用企鹅物流掉落统计选关」。保存后在演练或简报中比较先刷不同关卡时的预计总理智。国服样本不足 100 场时沿用原规则，预计产出不计入库存。','settings',14],
+      ['按缺口生产双芯片','在资源补缺下开启「双芯片生产与专项兑换」，单独勾选制造站生产。按详情页填写编号与每日件数，确认指定站有干员进驻、空闲且已关闭自动补货。不会覆盖订单。','settings',7],
+      ['选择兑换来源','红票可换芯片助剂或模组数据块。活动商店还可换数据增补条和增补仪。每种商品只选一个区，核对支出上限和保留额。活动兑换另填活动名、商店名、单份价格上限，同号需关闭独立活动商店兑换。','settings',8],
+      ['不足时再刷币','在对应兑换区开启自动选关刷取，设置每日场次。红票勾选已能代理的 AP 关，活动币填写本期普通关编号、单场理智和预计掉落。只为可兑换商品补币，每场回店复核，够一份就兑换。','settings',9],
+      ['按优先级培养','开启资源补缺后勾选「资源充足后按总预算优先级培养」。在干员和模组养成中分别勾选操作，核对候选关卡、额度与保留量。保存后先演练本号日常。','settings',5],
+      ['按培养缺口分配理智','在资源补缺下勾选「按培养总预算自动清理智」，设置保留理智、每日总场次和授权天数。保存后选择「仅演练本号跨天培养」，单独确认后立即开始。无合适的药或今日药量用尽时等自然恢复，作战达限等到次日 04:00。','autopilot',10],
+      ['按下一场缺口用药','开启按培养总预算清理智后，在上方「理智与作战」勾选「培养缺理智时用药」，设置临期范围与每日瓶数。先用快过期的药，其他限时药需另行勾选。每次只用一瓶，够下一场且能保留设定理智就停。不会碎石。','settings',11],
+      ['按缺口安排基建产出','更新本号森空岛布局与干员明细，勾选「基建收菜」和「按培养总预算自动清理智」。打开基建产出联动，核对生产上限与赤金保留量。交付和加速需在「基建日常」另行勾选。','settings',16],
+      ['多站排产与恢复','在基建产出设置中勾选「按培养缺口统筹多个制造站和贸易站」，核对站号、允许切换的配方和各站共用的无人机额度。双芯片和换班仍需独立授权。全部达标后核对原配方和班组的恢复记录。','growthBudget',17],
+      ['加工站换班与副产品','开启基建自动换班、展开配方、资源补缺、按总预算清理智和优先级培养。在「培养材料自动合成」下设置批次、加工费并勾选加工干员与宿舍换班。核对加工顺序与心情消耗，副产品回仓后才减少缺口。达标后核对原排班。','settings',18],
+      ['芯片转换、技巧概要与九色鹿','在加工站排班下按需勾选三项授权。芯片同级 3 换 2，技巧概要 3 合 1，每批占一次额度。在培养总预算查看原料与产量。九色鹿当班核实因果或业报，默认只加工培养所需配方。','growthBudget',19],
+      ['九色鹿自动垫刀','在「九色鹿因果与业报」下单独授权，填写每日额外批次上限和各原料保留量。留空的材料不会用于垫刀。先在演练中核对可用余量和保底目标，再到简报查看因果变化和实收副产品。','settings',20],
+      ['九色鹿双保底与跨班加工','开启九色鹿计数后单独勾选跨班加工。核对因果和业报各自的目标、可补缺口、心情和预计复核时间。业报只用必要合成积累，跨班消耗余料攒因果仍需另开自动垫刀。','growthBudget',21],
+      ['多宿舍协同恢复','在双保底与跨班加工下开启。比较可选床位、氛围、恢复技能和实测速率。只用空床安排待命的恢复干员，九色鹿心情够下一段加工时即可返岗。达标后在简报核对临时调整的宿舍名单。','growthBudget',22],
+      ['检查下一步','核对演练列出的刷取、合成、生产、兑换和手动补齐清单。双芯片和专项兑换每次只做 1 件或兑换 1 份，整包超过缺口不买。材料齐备后继续已授权的培养。核验未通过即暂停，达标后按授权恢复生产计划。','autopilot',6],
+      ['核对本周预算','查看剿灭、保全、凭证与资源保留量。先看采集日期，缺失余额不要当成零。','modeDesk',3],
+      ['验证收益','选择日期范围，点击关卡查看掉落。对比库存趋势时，记得合成、兑换和消耗也会影响净变化。','analytics',4],
     ],
     trouble:['培养目标找不到时检查是否仅有六星摘要、干员 ID 是否存在于离线目录。','保存报数据变化时请重新读取，核对刚更新的干员或库存。'],
   },
@@ -102,7 +122,7 @@ function Steps({lesson,storage,open,settings,id,ready}:{
   const [done,mark]=useState<number[]>(()=>{
     try{
       const saved=JSON.parse(localStorage.getItem(storage) || '[]')
-      return lesson.steps.map((_,i)=>i).filter(i=>Array.isArray(saved)&&saved.includes(i))
+      return lesson.steps.map((step,i)=>step[3]??i).filter(i=>Array.isArray(saved)&&saved.includes(i))
     }catch{return []}
   })
   const [failed,fail]=useState(false)
@@ -115,9 +135,9 @@ function Steps({lesson,storage,open,settings,id,ready}:{
     <button className="btn btn-sm" disabled={!done.length} onClick={()=>save([])}>重置进度</button></div>
     <progress value={done.length} max={lesson.steps.length}/>
     <p className="muted-small">{failed || !ready?'暂时无法保存进度。':'请自行勾选已完成的步骤。进度只保存在本浏览器，不能作为操作成功的依据。'}</p>
-    {lesson.steps.map(([title,desc,action],i)=><div className="t-step" key={i}>
-      <input type="checkbox" aria-label={title} disabled={!ready} checked={done.includes(i)}
-        onChange={e=>save(e.target.checked?[...done,i]:done.filter(n=>n!==i))}/>
+    {lesson.steps.map(([title,desc,action,progress],i)=><div className="t-step" key={i}>
+      <input type="checkbox" aria-label={title} disabled={!ready} checked={done.includes(progress??i)}
+        onChange={e=>save(e.target.checked?[...done,progress??i]:done.filter(n=>n!==(progress??i)))}/>
       <div><b>{i+1}　{title}</b><p>{desc}</p>
         {action==='roster' && <RosterFile id={id}/>}</div>
       {action==='settings'?<button className="btn" disabled={!settings} onClick={settings}>设置向导</button>

@@ -26,7 +26,51 @@ def store(data, account, revision, observation):
     path = location(data, account, revision)
     if path is None:
         raise ValueError("请先绑定设备与本号 UID。")
+    policy = getattr(account.autopilot, "daily", None)
+    if (getattr(policy, "growth_dorms", False) and "at" in observation
+            and "changed_at" not in observation and path.is_file() and path.stat().st_size <= 131072):
+        try:
+            previous = json.loads(path.read_bytes())
+            if "changed_at" not in previous:
+                observation = _sample_dorms(previous, observation)
+        except (ValueError, AttributeError, OSError, TypeError, KeyError, RecursionError):
+            pass  # An invalid older observation must never block a fresh one.
     save_model(path, RootModel[dict](observation))
+
+
+def _sample_dorms(previous, observation):
+    """Keep a single per-bed baseline through frequent, unchanged scans."""
+    last, now = previous["at"], observation["at"]
+    if type(last) is not int or type(now) is not int or not 0 <= now - last <= 8 * 3600:
+        return observation
+    old = {r["slot"]: r for r in previous["rooms"]}
+    if len(old) != len(previous["rooms"]):
+        return observation
+    result = deepcopy(observation)
+    for row in result["rooms"]:
+        if not row["label"].startswith("宿舍"):
+            continue
+        before = old.get(row["slot"])
+        if not before or before["label"] != row["label"] or before["level"] != row["level"]:
+            continue
+        prior = {op["name"]: op["mood"] for op in before["staff"]}
+        current = {op["name"]: op["mood"] for op in row["staff"]}
+        team = list(current)
+        if (not team or team != list(prior) or len(team) != len(row["staff"])
+                or len(team) != len(before["staff"])
+                or any(type(prior[n]) is not int or type(current[n]) is not int
+                       or not 0 <= prior[n] <= current[n] <= 24 for n in team)):
+            continue
+        anchor = last
+        sample = before.get("dorm_sample")
+        if (sample and sample["at"] == last and sample["after"] == prior
+                and sample["team"] == team and sample["slot"] == row["slot"] and sample["level"] == row["level"]
+                and type(sample["from"]) is int and now - 8 * 3600 <= sample["from"] <= last):
+            anchor = sample["from"]
+            prior = sample["before"]
+        row["dorm_sample"] = {"slot": row["slot"], "level": row["level"], "team": team,
+                              "from": anchor, "at": now, "before": prior, "after": current}
+    return result
 
 
 def merge(snapshot, observation, now, ttl):
@@ -72,8 +116,10 @@ def merge(snapshot, observation, now, ttl):
             else:
                 fatigue.discard(name)
         room.update(staff=row["staff"], stock=None, limit=None, remaining=None)
+        room.pop("production", None)
     if not people:
         return snapshot
+    merged.pop("labor", None)
     merged.update(field_at=stamp, drones=observation["drones"], tired=sorted(fatigue))
     _layout(merged)
     return merged

@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from core.automation.ledger import exclusive_run
 from core.automation.safety import SafetyViolationError
 from core.services import riic_field
+from core.services.items import ITEMS
 from core.services.local_files import checked_path, save_model
 
 FRESH = 900
@@ -39,6 +40,11 @@ PRODUCTS = {
     "2002": "初级作战记录",
     "2003": "中级作战记录",
     "2004": "高级作战记录",
+    **{
+        k: name
+        for k, (name, group, _) in ITEMS.items()
+        if group == "chip" and name.endswith("双芯片")
+    },
 }
 
 
@@ -115,6 +121,82 @@ def label(s):
     return s.strip()[:80] if isinstance(s, str) else ""
 
 
+def _workshop(building, name, ts):
+    """Optional one-seat room. It is not part of the ordinary rotation's full scan."""
+    room = building.get("workshop")
+    if not isinstance(room, dict):
+        return {}
+    at, level, slot = num(room.get("lastUpdateTime")), num(room.get("level")), label(room.get("slotId"))
+    crew = room.get("chars")
+    if (not at or at > ts or not slot or level not in (1, 2, 3)
+            or not isinstance(crew, list) or len(crew) > 1):
+        return {}
+    staff = []
+    for actor in crew:
+        if not isinstance(actor, dict) or not label(actor.get("charId")) or not name(actor):
+            return {}
+        ap = num(actor.get("ap"))
+        if ap is None or ap > 24 * 360000:
+            return {}
+        # Only whole points can pay the next recipe, never round up.
+        staff.append({"name": name(actor), "mood": ap // 360000})
+    return {"workshop": {"at": at, "slot": slot, "level": level, "staff": staff}}
+
+
+def _orders(stock):
+    """An order's displayed payment is authoritative, including any bonuses."""
+    if not isinstance(stock, list):
+        return []
+    orders = []
+    seen = set()
+    for order in stock:
+        if not isinstance(order, dict) or order.get("type") != "O_GOLD":
+            return []
+        if "instId" in order:
+            ident = order["instId"]
+            if type(ident) is not int or ident in seen:
+                return []
+            seen.add(ident)
+        goods, gain = order.get("delivery"), order.get("gain")
+        if not (
+            isinstance(goods, list)
+            and len(goods) == 1
+            and isinstance(goods[0], dict)
+            and isinstance(gain, dict)
+        ):
+            return []
+        cost = goods[0]
+        gold, lmd = num(cost.get("count")), num(gain.get("count"))
+        if not (
+            cost.get("type") == "MATERIAL"
+            and cost.get("id") == "3003"
+            and gain.get("type") == "GOLD"
+            and gain.get("id") == "4001"
+            and gold is not None
+            and lmd
+        ):
+            return []
+        orders.append({"gold": gold, "lmd": lmd})
+    return orders
+
+
+def _production(room, item):
+    """Persist only the numeric production observations. Never store a raw order."""
+    result = {"at": num(room.get("lastUpdateTime")), "end": num(room.get("completeWorkTime"))}
+    if item is None:
+        result["orders"] = _orders(room.get("stock")) if room.get("strategy") == "O_GOLD" else []
+    else:
+        speed = room.get("speed")
+        result.update(
+            ready=num(room.get("complete")),
+            queued=num(room.get("remain")),
+            speed=speed if type(speed) in (int, float) and 0.0001 <= speed <= 10.99 else None,
+            base_seconds=num(item.get("costPoint")),
+            unit_weight=num(item.get("weight")),
+        )
+    return result
+
+
 def project(a, records, previous, now):
     official = a.server.value == "official"
     channel = r"官方服?|官服|鹰角网络|鹰角" if official else r"(b|bilibili|哔哩哔哩)(服|服务器)?"
@@ -156,6 +238,7 @@ def project(a, records, previous, now):
                 production_updates.append(num(room.get("lastUpdateTime")))
             staff = room.get("chars")
             product = ""
+            item = None
             stock = limit = None
             if key == "training":
                 staff = [room.get("trainee"), room.get("trainer")]
@@ -165,16 +248,23 @@ def project(a, records, previous, now):
                 limit = num(room.get("stockLimit"))
             if key == "manufactures":
                 formulas = info.get("manufactureFormulaInfoMap") or {}
-                item = formulas.get(str(room.get("formulaId")), {})
+                key_id = room.get("formulaId")
+                item = formulas.get(str(key_id), {}) if type(key_id) in (str, int) else {}
+                if not isinstance(item, dict) or str(item.get("id", key_id)) != str(key_id):
+                    item = {}
                 product = PRODUCTS.get(item.get("itemId"), "")
                 stock, limit = num(room.get("weight")), num(room.get("capacity"))
             people = []
             for c in rows(staff):
                 ap = num(c.get("ap"))
+                mood = min(24, round(ap / 360000, 1)) if ap is not None else None
+                if key == "dormitories":
+                    # A displayed 23.99 must not qualify for a 24-point recall.
+                    mood = ap // 36000 / 10 if ap is not None and ap <= 8640000 else None
                 people.append(
                     {
                         "name": name(c),
-                        "mood": min(24, round(ap / 360000, 1)) if ap is not None else None,
+                        "mood": mood,
                         "duty": ("受训" if c is room.get("trainee") else "协助")
                         if key == "training"
                         else "",
@@ -192,6 +282,12 @@ def project(a, records, previous, now):
                     "remaining": num(room.get("remainSecs")),
                 }
             )
+            if key in ("tradings", "manufactures"):
+                rooms[-1]["production"] = _production(room, item)
+            if key == "dormitories":
+                comfort, level = num(room.get("comfort")), rooms[-1]["level"]
+                if comfort is not None and comfort <= 5000 and level in (1, 2, 3, 4, 5):
+                    rooms[-1]["comfort"] = min(comfort, level * 1000)
     chars = []
     for c in rows(info.get("chars")):
         chars.append(
@@ -216,6 +312,7 @@ def project(a, records, previous, now):
     def pair(obj, first, second):
         return [num((obj or {}).get(first)), num((obj or {}).get(second))]
 
+    labor = building.get("labor") or {}
     return {
         "ts": ts,
         # currentTs timestamps the response, even when the building data is cached.
@@ -224,10 +321,15 @@ def project(a, records, previous, now):
         else None,
         "name": nickname,
         "rooms": rooms,
+        **_workshop(building, name, ts),
         "chars": chars,
         "ap": pair(status.get("ap"), "current", "max"),
         "weekly": pair((info.get("campaign") or {}).get("reward"), "current", "total"),
         "drones": pair(building.get("labor"), "value", "maxValue"),
+        "labor": {
+            "at": num(labor.get("lastUpdateTime")),
+            "remaining": num(labor.get("remainSecs")),
+        },
         "tired": [name(x) for x in rows(building.get("tiredChars"))]
         if isinstance(building.get("tiredChars"), list)
         else None,

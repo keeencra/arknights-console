@@ -18,7 +18,7 @@ Rect = tuple[int, int, int, int]
 Point = tuple[int, int]
 FULL = (0, 0, 1920, 1080)
 YELLOW_PACKS = cert_policy.YELLOW_PACKS
-SIDEBARS = {"green": "资质凭证区", "yellow": "高级凭证区"}
+SIDEBARS = {"green": "资质凭证区", "yellow": "高级凭证区", "red": "采购凭证区"}
 PAYMENT_MARKS = (
     "购买物品",
     "总计支付",
@@ -170,6 +170,25 @@ class Page:
     def balance(self, currency: str) -> int:
         if currency == "event":
             return self.number((1670, 12, 1920, 106))
+        if currency == "red":
+            # Require a textual currency identity. The order of icons is not evidence.
+            labels = [
+                r for r in self.rows
+                if "采购凭证" in r.text and r.inside((500, 12, 1920, 106))
+            ]
+            require(len(labels) == 1, "采购凭证余额标识缺失或重复。")
+            label = labels[0]
+            amount = re.fullmatch(r"采购凭证(?:余额)?[:×xX]?(0|[1-9][0-9]{0,6})?", label.text)
+            require(amount, "采购凭证余额不是精确数字。")
+            if amount[1]:
+                return int(amount[1])
+            adjacent = [
+                r.text for r in self.rows
+                if 0 < r.x - label.x <= 185 and abs(r.y - label.y) <= 14
+            ]
+            require(len(adjacent) == 1 and re.fullmatch(r"0|[1-9][0-9]{0,6}", adjacent[0]),
+                    "采购凭证余额缺失或有歧义。")
+            return int(adjacent[0])
         # Icons shift with digit count. Locate the right edges of this icon and
         # its neighbour, then cross-check how many digits fit between them.
         palette = ((76, 98, 12), (98, 89, 9), (39, 71, 94))
@@ -284,6 +303,13 @@ def _value(page: Page, area: Rect, caption: str, crop: Rect) -> int:
     return int(value[1])
 
 
+def _red_value(page: Page, area: Rect, caption: str) -> int:
+    text = page.region(area)
+    value = re.fullmatch(caption + r":?(?:采购凭证:?([1-9]\d{0,4})|([1-9]\d{0,4})采购凭证)", text)
+    require(value, f"「{caption}」未标明采购凭证及唯一金额。")
+    return int(value[1] or value[2])
+
+
 def read_bill(page: Page, offer: Offer, balance: int) -> Bill:
     """Validate item, currency, pack size, unit price, quantity, total and button together."""
     require(
@@ -333,6 +359,19 @@ def read_bill(page: Page, offer: Offer, balance: int) -> Bill:
         )
         if offer.infinite:
             require(offer.name == "龙门币" and quantity == 1, "无限池仅允许单份龙门币。")
+    elif offer.currency == "red":
+        content = page.region((1080, 398, 1680, 520))
+        require(quantity == 1 and re.fullmatch("商品内容:?" + re.escape(offer.name) + "[xX×]1", content),
+                "采购凭证只允许兑换一件指定商品。")
+        per_pack = 1
+        price = _red_value(page, (1140, 276, 1625, 375), "售价")
+        total = _red_value(page, (1130, 742, 1625, 815), "总计支付")
+        require(offer.unit_price == price, "采购凭证商品卡和弹窗价格不一致。")
+        confirm = page.at("购买物品", (1240, 827, 1535, 912))
+        remaining = page.region((1200, 688, 1560, 738))
+        if remaining:
+            expected = r"(?:∞|无限|不限)" if offer.infinite else str(offer.stock)
+            require(re.fullmatch("剩余:?" + expected, remaining), "采购凭证商品剩余份数变化。")
     else:
         _cert_colors(page, offer.currency)
         content = page.region((1080, 398, 1680, 520))

@@ -2,11 +2,11 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import type { AccountOverview, ExportInfo } from '../types'
 import { ExportSource, formatTime } from './DataSource'
 import { navigationText, type ModuleNavigation } from './moduleNavigation'
-import { ModulePrerequisites, Totals, fmt, gapText, type Material } from './ModuleShared'
+import { DeadlineField, DeadlineHint, ModulePrerequisites, Totals, fmt, gapText, type Material } from './ModuleShared'
 
 const ModuleStageExplorer = lazy(() => import('./ModuleStageExplorer'))
 
-type Target = { module: string; priority: number; level: number }
+type Target = { module: string; priority: number; level: number; deadline?: string | null }
 type Plan = { reserve: number; targets: Target[]; confirmed: Record<string, number> }
 type Choice = {
   current_trust: number | null
@@ -204,7 +204,8 @@ export default function ModulePanel({ account, demo, initialSearch }: {
         <label>保留龙门币 <input className="input" type="number" min="0" max="2147483647" step="1"
           value={plan.reserve} onChange={e => change(plan.targets, Number(e.target.value))} /></label>
       </div>
-      <p className="muted-small">从 P1 到 P4 依次分配材料，同档可调序。等级未知时仅从 0 试算。托管前需核对并补录，信赖与任务以游戏实测为准。</p>
+      <DeadlineHint />
+      <p className="muted-small">同一模组分档培养时，每一步可单独设截止时间。等级未知时仅从 0 试算。托管前需核对并补录，信赖与任务以游戏实测为准。</p>
       {error && <p className="alert" role="alert">{error}</p>}
       {report?.steps.some(step => step.unlisted) && <p className="text-warn">
         部分等级未列费用，合计仅包含已知材料，请在游戏内核实。
@@ -213,7 +214,7 @@ export default function ModulePanel({ account, demo, initialSearch }: {
         : <div className="module-grid">
           <div className="module-steps">{plan.targets.map((target, i) => {
             const o = base.options[target.module]
-            const step = report?.steps[i]
+            const step = report?.steps.find(s => s.module === target.module && s.priority === target.priority)
             const info = describe(o)
             const ready = o.elite === 2 && (o.op_level ?? 0) >= o.level
             return <article className="panel module-step" key={i}>
@@ -243,6 +244,8 @@ export default function ModulePanel({ account, demo, initialSearch }: {
                   onClick={() => move(i, 1)}>下移</button>
                 <button className="btn btn-sm" onClick={() => change(plan.targets.filter((_, j) => i !== j))}>移除</button>
               </div>
+              <DeadlineField name={info + ' P' + target.priority} value={target.deadline} disabled={!o.owned}
+                onChange={deadline => replace(i, { deadline })} />
               {!o.owned ? <p className="text-warn">本号导出暂缺，只能保留或移除。</p> :
                 <p className="muted-small">干员 E{o.elite} L{o.op_level} · <span className={ready ? '' : 'text-warn'}>解锁需精二 {o.level} 级</span>
                   {step && step.trust > 0 && <span className={o.current_trust != null && o.current_trust < step.trust ? 'text-warn' : ''}> · 信赖 {o.current_trust ?? '待核实'} / 需 {step.trust}%</span>}
@@ -266,6 +269,6 @@ export default function ModulePanel({ account, demo, initialSearch }: {
           {!report && !error && <p role="status">正在试算…</p>}
         </div>}
     </fieldset>
-    <p className="muted-small">国服离线模组资料 · 型号与费用以游戏为准。仅计算本计划，不预扣其他养成计划的材料。</p>
+    <p className="muted-small">国服离线模组资料 · 型号与费用以游戏为准。这里只算模组，保存后可到「培养总预算」与常规培养一起核对库存。</p>
   </div>
 }

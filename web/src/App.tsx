@@ -12,14 +12,15 @@ import PrtsPanel from './components/PrtsPanel'
 import RoutinePanel from './components/RoutinePanel'
 import { ScheduleOverview } from './components/SchedulerPanel'
 import { stepLabel, useAutopilot } from './components/useAutopilot'
-import type { HealthResponse, OverviewResponse } from './types'
+import type { GrowthDraft, HealthResponse, OverviewResponse } from './types'
 
 import { Analytics, Board, Navigation, route, path, sections, tabs, type Tab as TabKey } from './components/Terminal'
-import Guides from './components/Guides'
 import { SklandDesk } from './components/SklandDesk'
 
 const SettingsModal = lazy(() => import('./components/SettingsModal'))
 const AutopilotPanel = lazy(() => import('./components/AutopilotPanel'))
+const GrowthBudget = lazy(() => import('./components/GrowthBudget'))
+const Guides = lazy(() => import('./components/Guides'))
 const VALID_TABS = Object.keys(tabs) as TabKey[]
 const STORAGE_VISITED_KEY = 'ark_console_visited_v1'
 const STORAGE_LAST_TAB_KEY = 'ark_console_last_tab_v1'
@@ -80,7 +81,7 @@ export default function App() {
       localStorage.setItem('ark_console_compact', compact ? '1' : '0')
     } catch { /* optional */ }
   }, [tab, compact])
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState<boolean | GrowthDraft>(false)
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [overview, setOverview] = useState<OverviewResponse | null>(null)
   const [selectedId, setSelectedId] = useState(() => {
@@ -210,7 +211,9 @@ export default function App() {
       <div className="t-work">
       <div className="t-title"><h2>{tabs[tab]}</h2>
         <div className="toolbar">
-          <button className="btn btn-sm" onClick={() => setTab('training')}>培养设置</button>
+          {tab === 'training' || tab === 'modules' || tab === 'growthDesk'
+            ? <button className="btn btn-sm" onClick={() => setTab('growthBudget')}>培养总预算</button>
+            : <button className="btn btn-sm" onClick={() => setTab('training')}>培养设置</button>}
           <button className="btn btn-sm" onClick={() => setTab('modeDesk')}>兑换设置</button>
           <button className="btn btn-sm" onClick={() => setTab(tab === 'riicDesk' ? 'closureGuide' : tab === 'sklandDesk' ? 'sklandGuide' : 'tutorials')}>使用教程</button>
         </div>
@@ -497,6 +500,11 @@ export default function App() {
         </main>
       )}
 
+      {tab === 'growthBudget' && account && overview &&
+        <Suspense fallback={<p role="status">正在加载培养总预算…</p>}>
+          <GrowthBudget key={account.id} account={account} demo={demo} open={setTab}
+            onConfigure={canConfigure && !demo ? setSettingsOpen : undefined} />
+        </Suspense>}
       {account && overview && sections[tab] != null && (
         <BriefingPanel key={account.id + ':' + tab} account={account} demo={demo} overview={overview}
           initial={sections[tab]} onReview={() => setTab('autopilot')} />
@@ -505,8 +513,10 @@ export default function App() {
       {account && overview && tab === 'sklandDesk' && <SklandDesk key={account.id + ':' + overview.generated_at}
         account={account} accounts={overview.accounts} open={setTab} settings={canConfigure ? () => setSettingsOpen(true) : undefined} />}
       {account && (tab === 'tutorials' || tab === 'closureGuide' || tab === 'sklandGuide') &&
-        <Guides key={account.server + account.id + tab + demo} id={account.id} demo={demo} tab={tab}
-          account={account} open={setTab} settings={canConfigure ? () => setSettingsOpen(true) : undefined} />}
+        <Suspense fallback={<p role="status">正在加载使用教程…</p>}>
+          <Guides key={account.server + account.id + tab + demo} id={account.id} demo={demo} tab={tab}
+            account={account} open={setTab} settings={canConfigure ? () => setSettingsOpen(true) : undefined} />
+        </Suspense>}
       {(tab === 'notebook' || tab === 'recovery' || tab === 'collectionDesk') && account && (
         <Notebook key={account.server + account.id + demo + tab} account={account} demo={demo}
           initial={tab === 'recovery' ? 2 : tab === 'notebook' ? 1 : 0} />
@@ -567,6 +577,7 @@ export default function App() {
         <Suspense fallback={<div className="modal-backdrop" role="status">正在加载设置…</div>}>
           <SettingsModal
             accountId={account?.id}
+            budgetDraft={typeof settingsOpen === 'object' ? settingsOpen : undefined}
             open
             onClose={() => setSettingsOpen(false)}
             onSaved={() => void refresh()}

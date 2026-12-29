@@ -11,7 +11,7 @@ export const tabs = {
   overview: '运行与档案', routine: '活动与资源', briefing: '推图与养成', autopilot: '策略演练与台账',
   event: '限时活动', notebook: '目标手记', prts: 'PRTS 作业匹配', help: '数据与隐私',
   onboarding: '新手引导', tutorials: '教程中心', closureGuide: '可露希尔引导', sklandGuide: '森空岛引导',
-  training: '常规培养', modules: '模组培养',
+  training: '常规培养', modules: '模组培养', growthBudget: '培养总预算',
 }
 export type Tab = keyof typeof tabs
 export type Open = (tab: Tab) => void
@@ -35,7 +35,7 @@ export function path(key: Tab) {
 
 const menus: [string, Tab[]][] = [
   ['指挥台', ['board', 'review', 'dailyDesk', 'riicDesk', 'sklandDesk']],
-  ['作战规划', ['growthDesk','training','modules','modeDesk','event','collectionDesk','notebook','prts']],
+  ['作战规划', ['growthDesk','training','modules','growthBudget','modeDesk','event','collectionDesk','notebook','prts']],
   ['数据中心', ['analytics','trends','compare','recovery']],
   ['详细档案', ['overview','routine','briefing','autopilot']],
   ['帮助与接入', ['tutorials','onboarding','closureGuide','sklandGuide','help']],
@@ -54,6 +54,7 @@ const paths = [
 const icon:Partial<Record<Tab,string>>={
   training:'M2 18h20M4 14h16M6 10h12M8 6h8M12 2v20',
   modules:'M8 3v4m8-4v4M8 17v4m8-4v4M3 8h4m10 0h4M3 16h4m10 0h4M7 7h10v10H7z',
+  growthBudget:'M5 3h14v18H5zM8 7h8M8 12h2m4 0h2M8 16h2m4 0h2',
   modeDesk:'M4 4l12 12M20 4 8 16M4 4l1 5M4 4l5 1M20 4l-1 5M20 4l-5 1M4 14l6 6m4 0 6-6M4 20l3-3m10 0 3 3',
   event:'M12 3l3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z',
   collectionDesk:'M4 5h16v16H4zM3 5l2-3h14l2 3M9 10h6',

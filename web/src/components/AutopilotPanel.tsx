@@ -5,7 +5,8 @@ import { AutopilotReview, PendingReview } from './AutopilotReview'
 import { formatTime } from './DataSource'
 import { ReportPanel, outcomeLabels } from './RunMonitor'
 import { hasEventRotation } from './EventRotationSettings'
-import { dailySteps, hasCertRotation, rewards, stepLabel, type useAutopilot } from './useAutopilot'
+import { activityScope, incomeScope, medicineScope, openingWindow } from './growthPolicy'
+import { dailyStepName, dailySteps, hasCertRotation, rewards, stepLabel, type useAutopilot } from './useAutopilot'
 
 interface Props {
   reportTarget: { day: string } | null
@@ -52,6 +53,8 @@ export default function AutopilotPanel({
   const locked = useRef(false)
   const plan = status?.last_plan
   const timer = status?.rotation_timer
+  const growthActive = timer?.armed && timer.growth
+  const rotationActive = timer?.armed && !timer.growth
   const checkpoint = status?.checkpoint
   const [continuous, setContinuous] = useState(false)
   const [options, setOptions] = useState(defaults)
@@ -60,6 +63,7 @@ export default function AutopilotPanel({
     (Object.keys(defaults) as (keyof BatchOptions)[]).some(k => plan?.batch?.[k] !== options[k]))
   const pending = status?.pending ?? []
   const accounts = config?.accounts.filter(a => a.enabled && !a.archived) ?? []
+  const growthAccount = growthActive ? accounts.find(a => a.id === timer.accounts[0]) : undefined
   const queue = accounts.filter(a => a.autopilot.enabled && a.autopilot.rotate &&
     (a.autopilot.reward_claims.length || hasCertRotation(a.autopilot) || hasEventRotation(a.autopilot) || dailySteps.some(r => a.autopilot.daily[r.id])))
     .sort((a, b) => a.autopilot.rotation_order - b.autopilot.rotation_order)
@@ -72,7 +76,7 @@ export default function AutopilotPanel({
     : stopped ? '已急停，请先核实任务状态。'
     : readOnly ? '只读模式仅可演练。需要实机执行时，请在设置向导中关闭只读并重新演练。'
     : pending.length ? '请先核实上次执行结果。'
-    : timer?.armed && plan?.rotation?.mode === 'timed' ? '已有定时授权，请先取消后再启用新计划。'
+    : timer?.armed && (plan?.growth || plan?.rotation?.mode === 'timed') ? '已有定时轮换或跨天培养授权，取消后才能启用新计划。'
     : changed || invalid ? '连续设置已变化，请重新演练。'
     : submitted && submitted === plan?.plan_id ? '本次计划已提交。请核实结果，勿重复执行。'
     : null
@@ -85,8 +89,8 @@ export default function AutopilotPanel({
     return () => controller.abort()
   }, [health, plan?.plan_id])
 
-  async function perform(job: () => Promise<string>) {
-    if (locked.current || running) return
+  async function perform(job: () => Promise<string>, cancelTimer = false) {
+    if (locked.current || (running && !cancelTimer)) return
     locked.current = true
     setBusy(true)
     setError(null)
@@ -118,20 +122,23 @@ export default function AutopilotPanel({
     return '已生成 ' + data.plan.total_actions + ' 项演练计划，未操作游戏。'
   })
 
-  const run = (id: string, spend: boolean) => {
+  const run = (id: string, spend: boolean, growthConfirmed: boolean) => {
     if (__LOCAL_EDITION__) return
     if (blocked || !id || plan?.plan_id !== id || locked.current) return
+    if (!!plan.growth !== growthConfirmed) return
     setSubmitted(id)
     void perform(async () => {
       const result = await request('/api/autopilot/run', { plan_id: id, confirm: true, confirm_spend: spend,
-        confirm_batch: !!plan.batch, confirm_rotation: !!plan.rotation })
+        confirm_batch: !!plan.batch, confirm_rotation: !!plan.rotation, confirm_growth: growthConfirmed })
+      if (plan.growth && result.state === 'armed') return '已提交本号跨天培养授权，请核对下方状态并保持后台运行。'
       return result.state === 'armed' ? '定时轮换已启用。请保持客户端后台运行。' : '执行请求已受理。请查看下方逐项核验结果。'
     })
   }
 
-  const previewAccount = (account: AccountConfigItem, scope: 'reward' | 'daily') => perform(async () => {
+  const previewAccount = (account: AccountConfigItem, scope: 'reward' | 'daily' | 'growth') => perform(async () => {
     const url = '/api/autopilot/dry-run?' + scope + '_account_id=' + encodeURIComponent(account.id)
     const data = await request(url)
+    if (scope === 'growth') return account.name + ' · 已生成跨天培养演练，尚未授权执行。'
     return account.name + ' · 已单独演练 ' + data.plan.total_actions + (scope === 'daily' ? ' 项日常' : ' 项领奖') + '，未操作游戏。'
   })
 
@@ -139,6 +146,11 @@ export default function AutopilotPanel({
     const data = await request('/api/autopilot/dry-run?rotation=' + mode)
     return '已演练 ' + data.plan.rotation.queue.length + ' 个账号、' + data.plan.total_actions + ' 项日常，未启动设备。'
   })
+
+  const cancelTimer = () => perform(async () => {
+    const data = await request('/api/autopilot/rotation/cancel')
+    return data.timer.message
+  }, true)
 
   const resolve = (id: string, applied: boolean) => {
     if (health.demo_mode || health.forced_demo || disabled || !pending.some(record => record.id === id)) return
@@ -205,15 +217,17 @@ export default function AutopilotPanel({
                     {' · '}{config.safety.allow_spend_currency ? '允许按额度消费' : '禁止货币消费'}
                   </p>
                   <p className="muted-small">日常托管 · {dailySteps.filter(r => acc.autopilot.daily[r.id])
-                    .map(r => r.id !== 'material_farm' ? r.name : acc.autopilot.daily.material_mode === 'modules'
-                      ? '按模组目标刷取' : acc.autopilot.daily.material_mode === 'training'
-                      ? '按培养目标刷取' : acc.autopilot.daily.material_mode === 'demand' ? '按需刷材料' : r.name).join('、') || '未启用'}</p>
+                    .map(r => dailyStepName(r, acc.autopilot.daily)).join('、') || '未启用'}</p>
                   <p className="muted-small">日常领奖 · {rewards.filter(r => acc.autopilot.reward_claims.includes(r.id))
                     .map(r => r.name).join('、') || '未启用'}</p>
                 </div>
                 {!continuous && acc.autopilot.enabled && (!!acc.autopilot.reward_claims.length || dailySteps.some(r => acc.autopilot.daily[r.id])) &&
                   <button className="btn btn-sm" disabled={disabled} onClick={() => void previewAccount(acc, 'daily')}>
                     仅演练本号日常
+                  </button>}
+                {!continuous && acc.autopilot.enabled && acc.autopilot.daily.growth_sanity &&
+                  <button className="btn btn-sm" disabled={disabled} onClick={() => void previewAccount(acc, 'growth')}>
+                    仅演练本号跨天培养
                   </button>}
                 {!continuous && acc.autopilot.enabled && !!acc.autopilot.reward_claims.length &&
                   <button className="btn btn-sm" disabled={disabled} onClick={() => void previewAccount(acc, 'reward')}>
@@ -231,6 +245,25 @@ export default function AutopilotPanel({
         {status?.last_error && <p className="text-warn">{status.last_error}</p>}
       </section>
 
+      {growthActive && <section className="card rotation-card">
+        <div className="card-head">
+          <h2>跨天培养 · {growthAccount ? growthAccount.name : timer.accounts[0]}</h2>
+          <span className="tag tag-running">{running ? '执行中' : '等待核对'}</span>
+        </div>
+        <p className="note-line" role="status">{timer.message}</p>
+        {growthAccount && <p className="muted-small">{openingWindow(growthAccount.autopilot.daily)}{medicineScope(growthAccount.autopilot.daily)}不使用源石。</p>}
+        {growthAccount && growthAccount.autopilot.daily.growth_activity && <p className="muted-small">{activityScope(growthAccount.autopilot.daily)}</p>}
+        {growthAccount?.autopilot.daily.growth_penguin && <p className="muted-small">参考企鹅物流国服样本选关，数据不足时沿用原规则。</p>}
+        {growthAccount?.autopilot.daily.growth_income && <p className="muted-small">{incomeScope(growthAccount.autopilot.daily)}</p>}
+        <p className="muted-small">
+          {timer.next_slot && <>下次核对 {formatTime(timer.next_slot)} · </>}
+          授权截止 {formatTime(timer.until)}（本地时间）
+        </p>
+        <p className="muted-small">每次重新核对开放关卡、库存和当日额度。完成目标、授权到期、配置变化或后台退出后停止。取消后不再提交新动作。</p>
+        {!__LOCAL_EDITION__ && <button className="btn btn-danger" disabled={busy}
+          onClick={() => void cancelTimer()}>取消跨天培养</button>}
+      </section>}
+
       {config && <section className="card rotation-card">
         <div className="card-head">
           <div>
@@ -239,7 +272,7 @@ export default function AutopilotPanel({
               ? '北京时间 ' + config.rotation.times.join(' / ') + ' · 授权 ' + config.rotation.days + ' 天'
               : '未设置启动时点'} · 每号每轮最多重试 {config.rotation.retry_limit} 次</p>
           </div>
-          <span className={'tag ' + (timer?.armed ? 'tag-running' : '')}>{timer?.armed ? '定时已启用' : '定时未启用'}</span>
+          <span className={'tag ' + (rotationActive ? 'tag-running' : '')}>{rotationActive ? '定时已启用' : '定时未启用'}</span>
         </div>
         {queue.length ? <ol className="rotation-queue">{queue.map(a =>
           <li key={a.id}><strong>{a.name}</strong><span>{a.autopilot.auto_login ? a.autopilot.launch_instance
@@ -248,7 +281,7 @@ export default function AutopilotPanel({
             {!!a.autopilot.reward_claims.length && ' · 领奖 ' + a.autopilot.reward_claims.length + ' 项'}
             {hasEventRotation(a.autopilot) && ' · ' + a.autopilot.event_name}</span></li>)}</ol>
           : <p className="note-line">请在设置向导中加入策略演练和日常轮换，至少勾选一项日常、领奖、凭证商店或限时活动。每号需要独立的 UID 和设备。</p>}
-        {timer?.armed && <p className="note-line">下次启动（北京时间） {timer.next_slot?.slice(0, 16).replace('T', ' ')} · 剩余 {timer.remaining} 次</p>}
+        {rotationActive && <p className="note-line">下次启动（北京时间） {timer.next_slot?.slice(0, 16).replace('T', ' ')} · 剩余 {timer.remaining} 次</p>}
         <p className="muted-small">卡死检测 {config.rotation.stall_seconds} 秒 · 断线重连{config.rotation.reconnect ? '开启' : '关闭'}
           {' · '}闪退重启{config.rotation.restart_crashed ? '仅限自动登录账号' : '关闭'} · 断点保存{config.rotation.resume_tasks ? '开启' : '关闭'}</p>
         {checkpoint && <div className="panel resume-panel">
@@ -262,17 +295,14 @@ export default function AutopilotPanel({
           {checkpoint.available && <button className="btn btn-primary" disabled={disabled || continuous || !!stopped}
             onClick={() => void previewRotation('resume')}>演练断点续跑</button>}
         </div>}
-        <p className="muted-small">{timer?.message} {__LOCAL_EDITION__ ? '本地版仅演练。' : '按顺序逐号执行，退出后台或修改配置会撤销定时授权。'}</p>
+        <p className="muted-small">{growthActive ? '跨天培养期间无法启用定时轮换。' : timer?.message} {__LOCAL_EDITION__ ? '本地版仅演练。' : '按顺序逐号执行，退出后台或修改配置会撤销定时授权。'}</p>
         <div className="toolbar">
           <button className="btn" disabled={disabled || continuous || !queue.length} onClick={() => void previewRotation('now')}>演练即时轮换</button>
           <button className="btn" disabled={disabled || continuous || !queue.length || !config.rotation.times.length}
             onClick={() => void previewRotation('timed')}>演练定时轮换</button>
           <button className="btn" disabled={busy || running || health.forced_demo} onClick={onOpenSettings}>设置顺序与时点</button>
-          {!__LOCAL_EDITION__ && timer?.armed && <button className="btn btn-danger" disabled={busy}
-            onClick={() => void perform(async () => {
-              await request('/api/autopilot/rotation/cancel')
-              return '已取消后续轮换，不中断当前执行。'
-            })}>取消后续轮换</button>}
+          {!__LOCAL_EDITION__ && rotationActive && <button className="btn btn-danger" disabled={busy}
+            onClick={() => void cancelTimer()}>取消后续轮换</button>}
         </div>
         {continuous && <p className="text-warn">请先关闭连续演练，再单独演练轮换。</p>}
       </section>}

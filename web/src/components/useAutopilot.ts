@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AccountConfigItem, AutopilotStatus, HealthResponse } from '../types'
+import type { AccountConfigItem, AutopilotStatus, DailyPolicy, HealthResponse } from '../types'
 
 export const hasCertRotation = (p: AccountConfigItem['autopilot']) =>
   p.cert_rotation && p.allow_cert_redeem && (p.green_cert_mode !== 'off' || p.yellow_cert_mode === 'pulls_258')
@@ -10,6 +10,7 @@ export const combatSteps = [
   { id: 'depot_scan', name: '单独识别仓库' },
   { id: 'material_farm', name: '刷材料' },
   { id: 'material_craft', name: '培养材料自动合成' },
+  { id: 'growth_special', name: '双芯片生产与专项兑换' },
   { id: 'operator_training', name: '按目标培养干员' },
   { id: 'module_training', name: '按目标培养模组' },
   { id: 'sanity_clear', name: '自动清理智' },
@@ -27,6 +28,40 @@ export const dailySteps = [
   ...combatSteps,
 ] as const
 
+export function materialFarmName(policy: DailyPolicy, fixed = '刷材料', demand = '按需刷材料') {
+  switch (policy.material_mode) {
+    case 'growth': return policy.growth_resources ? '按总预算刷材料与资源' : '按培养总预算刷取'
+    case 'modules': return '按模组目标刷取'
+    case 'training': return '按培养目标刷取'
+    case 'demand': return demand
+    default: return fixed
+  }
+}
+
+export function dailyStepName(step: typeof dailySteps[number], policy: DailyPolicy) {
+  if (step.id === 'material_farm') return materialFarmName(policy)
+  if (step.id === 'sanity_clear' && policy.growth_sanity) return '按培养总预算清理智'
+  if (step.id === 'expiring_medicine' && policy.growth_sanity) return '培养缺理智时用药'
+  if (policy.material_mode === 'growth') {
+    if (step.id === 'base_shift' && policy.growth_workshop) return policy.growth_staff ? '培养与加工站排班' : '加工站与宿舍换班'
+    if (step.id === 'base_collect' && policy.growth_multi) return policy.deliver_orders ? '多站排产、收货与交付' : '多站排产与收货'
+    if (step.id === 'base_drone' && policy.growth_multi) return '按缺口跨站分配无人机'
+    if (step.id === 'base_collect' && policy.growth_income) return policy.deliver_orders ? '按培养缺口收货与交付' : '按培养缺口收货'
+    if (step.id === 'base_drone' && policy.growth_income) return '按培养缺口加速' + policy.drone_product
+    if (step.id === 'depot_scan') return '按培养总预算核对仓库'
+    if (step.id === 'material_craft') return policy.growth_workshop ? '按培养缺口安排加工' : '按培养总预算合成'
+    if (step.id === 'growth_special') return [
+      policy.growth_factory && '双芯片生产',
+      !!policy.growth_red_items?.length && (policy.growth_red_runs ? '红票刷取与兑换' : '红票按需兑换'),
+      !!policy.growth_event_items?.length && (policy.growth_event_runs ? '活动币刷取与兑换' : '活动币按需兑换'),
+      policy.growth_activity && (policy.growth_event_limit ? '活动掉落与自动兑换' : '自动跟随活动掉落'),
+    ].filter(Boolean).join('、') || step.name
+    if (policy.growth_auto_train && step.id === 'operator_training') return '按总预算培养干员'
+    if (policy.growth_auto_train && step.id === 'module_training') return '按总预算培养模组'
+  }
+  return step.name
+}
+
 export const rewards = [
   { id: 'signin', name: '每日签到', hint: '仅限游戏内当日免费签到' },
   { id: 'mail', name: '邮件附件', hint: '收取全部附件，保留邮件' },
@@ -37,7 +72,10 @@ export const rewards = [
 
 const stepLabels: Record<string, string> = {
   startup: '核对设备与登录状态',
+  growth_auto_train: '按总预算优先级培养',
+  growth_sanity: '按培养总预算分配理智',
   ...Object.fromEntries(dailySteps.map(r => [r.id, r.name])),
+  expiring_medicine: '使用理智药',
   ...Object.fromEntries(rewards.map(r => ['claim_' + r.id, r.name + '领取'])),
   claim_signin: '游戏内自动签到',
   event_scan: '活动进度识别', event_farm: '活动刷材料', sss_scan: '保全进度识别',

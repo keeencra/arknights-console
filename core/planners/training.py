@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from core.planners import deadlines
 from core.planners.modules import PlanError
 from core.services.items import item_of
 
@@ -18,8 +19,7 @@ def catalog() -> dict:
     )
 
 
-class Goal(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class Goal(deadlines.Target):
     operator: str = Field(pattern=r"^char_[a-zA-Z0-9_]{1,80}$")
     priority: int = Field(ge=1, le=4)
     elite: int = Field(ge=0, le=2)
@@ -59,24 +59,27 @@ def validate(goal: Goal, spec: dict):
         raise PlanError("专精目标需要精二和技能七级。")
 
 
-def steps_for(op: dict, spec: dict, goal: Goal, approximate: bool) -> tuple[list, list]:
+def level_cost(op, phase, start, end):
+    """Apply only the level progress confirmed by a matching upgrade receipt."""
     db = catalog()
+    span = slice(start - 1, end - 1)
+    gains, prices = db["experience"][phase], db["lmd"][phase]
+    xp = op.get("_verified_xp", 0) if phase == op["elite"] and start == op["level"] else 0
+    if type(xp) is not int or not 0 <= xp < gains[start - 1]:
+        raise PlanError("本级经验与升级回执不符。")
+    return {
+        "4001": sum(prices[span]) - prices[start - 1] * xp // gains[start - 1],
+        "exp": sum(gains[span]) - xp,
+    }
+
+
+def steps_for(op: dict, spec: dict, goal: Goal, approximate: bool) -> tuple[list, list]:
     steps, uncertain = [], []
     for phase in range(op["elite"], goal.elite + 1):
         start = op["level"] if phase == op["elite"] else 1
         end = goal.level if phase == goal.elite else spec["caps"][phase]
         if start < end:
-            span = slice(start - 1, end - 1)
-            steps.append(
-                (
-                    f"精{phase} · {start} → {end} 级",
-                    {
-                        "4001": sum(db["lmd"][phase][span]),
-                        "exp": sum(db["experience"][phase][span]),
-                    },
-                    0,
-                )
-            )
+            steps.append((f"精{phase} · {start} → {end} 级", level_cost(op, phase, start, end), 0))
         if phase < goal.elite:
             steps.append((f"精英化 {phase + 1}", spec["promote"][phase], 0))
     skill = op["skill"] or goal.current_skill
@@ -114,24 +117,24 @@ def item_name(item: str) -> str:
     return "作战记录经验" if item == "exp" else item_of(item).name
 
 
-def estimate(plan: TrainingPlan, options: dict, stock: dict) -> dict:
-    db = catalog()
-    stock = stock.copy()
-    records = db["records"]
-    if all(k in stock for k in records):
-        stock["exp"] = sum(stock[k] * xp for k, xp in records.items())
-    else:
-        stock.pop("exp", None)
-    for item, reserve in (("4001", plan.reserve), ("exp", plan.exp_reserve)):
-        if item in stock:
-            stock[item] = max(0, stock[item] - reserve)
+class MaterialBudget:
+    """Allocate costs in order, expanding only known shortages against remaining stock."""
 
-    used: Counter = Counter()
-    rows = []
-    seen = set()
+    def __init__(self, stock: dict, reserve: int, exp_reserve: int, craft: bool):
+        self.stock = stock.copy()
+        self.craft = craft
+        self.used: Counter[str] = Counter()
+        records = catalog()["records"]
+        if all(k in stock for k in records):
+            self.stock["exp"] = sum(stock[k] * xp for k, xp in records.items())
+        else:
+            self.stock.pop("exp", None)
+        for item, floor in (("4001", reserve), ("exp", exp_reserve)):
+            if item in self.stock:
+                self.stock[item] = max(0, self.stock[item] - floor)
 
-    def material(item, count, before):
-        available = max(0, stock[item] - before) if item in stock else None
+    def material(self, item: str, count: int, before: int = 0) -> dict:
+        available = max(0, self.stock[item] - before) if item in self.stock else None
         return {
             "id": item,
             "name": item_name(item),
@@ -140,22 +143,41 @@ def estimate(plan: TrainingPlan, options: dict, stock: dict) -> dict:
             "gap": None if available is None else max(0, count - available),
         }
 
-    def allocate(item, count, needs, jobs, path=()):
-        # Only expand documented shortfalls. Missing inventory never implies zero.
-        recipe = db["recipes"].get(item)
-        if plan.craft and recipe and item in stock:
-            if item in path:
-                raise PlanError("检测到循环配方，已停止计算。")
-            extra = max(0, count - max(0, stock[item] - used[item] - needs[item]))
-            if extra:
-                for part, n in recipe.items():
-                    allocate(part, n * extra, needs, jobs, (*path, item))
-                jobs.append({"name": item_name(item), "count": extra})
-                count -= extra
-        if count:
-            needs[item] += count
+    def allocate(self, cost: dict[str, int]) -> dict:
+        jobs, needs = [], Counter()
+        recipes = catalog()["recipes"]
 
-    for goal in sorted(plan.targets, key=lambda t: t.priority):
+        def include(item, count, path=()):
+            recipe = recipes.get(item)
+            if self.craft and recipe and item in self.stock:
+                if item in path:
+                    raise PlanError("检测到循环配方，已停止计算。")
+                remaining = max(0, self.stock[item] - self.used[item] - needs[item])
+                extra = max(0, count - remaining)
+                if extra:
+                    for part, n in recipe.items():
+                        include(part, n * extra, (*path, item))
+                    jobs.append({"name": item_name(item), "count": extra})
+                    count -= extra
+            if count:
+                needs[item] += count
+
+        for item, count in cost.items():
+            include(item, count)
+        materials = [self.material(k, n, self.used[k]) for k, n in needs.items()]
+        self.used.update(needs)
+        return {"materials": materials, "jobs": jobs}
+
+    def totals(self) -> list[dict]:
+        return [self.material(k, n) for k, n in self.used.items()]
+
+
+def requirements(plan: TrainingPlan, options: dict):
+    """Yield raw costs before allocating any shared materials."""
+    db = catalog()
+    seen = set()
+
+    for goal in sorted(plan.targets, key=deadlines.key):
         cid = goal.operator
         if cid in seen or cid not in options:
             raise PlanError("只能选择本号干员，每人最多一个目标。")
@@ -163,22 +185,22 @@ def estimate(plan: TrainingPlan, options: dict, stock: dict) -> dict:
         spec, op = db["operators"][cid], options[cid]
         validate(goal, spec)
         if not op["owned"]:
-            rows.append({"steps": [], "uncertain": ["干员导出"]})
+            yield goal, [], ["干员导出"]
             continue
         steps, uncertain = steps_for(op, spec, goal, plan.estimate_unknown)
-        details = []
-        for label, cost, seconds in steps:
-            jobs, needs = [], Counter()
-            for item, count in cost.items():
-                allocate(item, count, needs, jobs)
-            details.append(
-                {
-                    "label": label,
-                    "seconds": seconds,
-                    "jobs": jobs,
-                    "materials": [material(k, n, used[k]) for k, n in needs.items()],
-                }
-            )
-            used.update(needs)
-        rows.append({"steps": details, "uncertain": uncertain})
-    return {"rows": rows, "totals": [material(k, n, 0) for k, n in used.items()]}
+        yield goal, steps, uncertain
+
+
+def estimate(plan: TrainingPlan, options: dict, stock: dict) -> dict:
+    budget = MaterialBudget(stock, plan.reserve, plan.exp_reserve, plan.craft)
+    rows = []
+    # The editor retains its insertion order within each priority.
+    identify = any(goal.deadline for goal in plan.targets)
+    for goal, steps, uncertain in requirements(plan, options):
+        details = [
+            {"label": label, "seconds": seconds, **budget.allocate(cost)}
+            for label, cost, seconds in steps
+        ]
+        rows.append({"steps": details, "uncertain": uncertain,
+                     **({"operator": goal.operator} if identify else {})})
+    return {"rows": rows, "totals": budget.totals()}

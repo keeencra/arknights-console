@@ -10,10 +10,11 @@ import json
 import os
 import re
 import shutil
+import unicodedata
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -100,6 +101,22 @@ class MaterialGoal(BaseModel):
         return name
 
 
+class GrowthEventStage(BaseModel):
+    """One explicitly authorized normal stage in the named event."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+    stage: str = Field(pattern=r"^[A-Z][A-Z0-9]{0,7}-[1-9][0-9]{0,2}$")
+    cost: int = Field(ge=1, le=99)
+    gain: int = Field(ge=1, le=9999, description="Estimated event currency per run for ranking only.")
+
+    @field_validator("stage")
+    @classmethod
+    def normal_only(cls, stage):
+        if stage.partition("-")[0] in {"AP", "CE", "CA", "LS", "SK", "PR", "EX", "S"}:
+            raise ValueError("仅可选择指定活动的普通关卡。")
+        return stage
+
+
 class ModuleRoute(BaseModel):
     """One mission and map. Only replace authorizes overwriting a game recording."""
 
@@ -164,7 +181,62 @@ class DailyPolicy(BaseModel):
     expiry_hours: int = Field(default=48, ge=1, le=48)
     material_farm: bool = False
     depot_scan: bool = False
-    material_mode: Literal["fixed", "demand", "training", "modules"] = "fixed"
+    material_mode: Literal["fixed", "demand", "training", "modules", "growth"] = "fixed"
+    growth_priority: int = Field(default=4, ge=1, le=4, strict=True)
+    growth_first: Literal["training", "modules"] = "training"
+    growth_expand: bool = Field(default=False, strict=True)
+    growth_resources: bool = Field(default=False, strict=True)
+    growth_auto_open: bool = Field(default=False, strict=True)
+    growth_activity: bool = Field(default=False, strict=True)
+    growth_penguin: bool = Field(default=False, strict=True)
+    growth_open_from: str = Field(default="", strict=True)
+    growth_open_until: str = Field(default="", strict=True)
+    growth_special: bool = False
+    growth_factory: bool = False
+    growth_station: int = Field(default=1, ge=1, le=9)
+    growth_factory_limit: int = Field(default=1, ge=1, le=50)
+    growth_red_items: list[Literal["芯片助剂", "模组数据块"]] = Field(default=[], max_length=2)
+    growth_red_limit: int = Field(default=0, ge=0, le=10000)
+    growth_red_reserve: int = Field(default=0, ge=0, le=9999999)
+    growth_red_stages: list[Literal["AP-1", "AP-2", "AP-3", "AP-4", "AP-5"]] = Field(
+        default=[], max_length=5,
+    )
+    growth_red_runs: int = Field(default=0, ge=0, le=50, strict=True)
+    growth_event_items: list[Literal["芯片助剂", "模组数据块", "数据增补条", "数据增补仪"]] = Field(
+        default=[], max_length=4,
+    )
+    growth_event_name: str = Field(default="", max_length=40)
+    growth_shop_name: str = Field(default="", max_length=40)
+    growth_event_limit: int = Field(default=0, ge=0, le=999999)
+    growth_event_reserve: int = Field(default=0, ge=0, le=9999999)
+    growth_event_price: int = Field(default=0, ge=0, le=50000)
+    growth_event_stages: list[GrowthEventStage] = Field(default=[], max_length=12)
+    growth_event_runs: int = Field(default=0, ge=0, le=50, strict=True)
+    growth_auto_train: bool = Field(default=False, strict=True)
+    growth_staff: bool = Field(default=False, strict=True)
+    growth_workshop: bool = Field(default=False, strict=True)
+    growth_chip_convert: bool = Field(default=False, strict=True)
+    growth_book_craft: bool = Field(default=False, strict=True)
+    growth_karma: bool = Field(default=False, strict=True)
+    growth_karma_shifts: bool = Field(default=False, strict=True)
+    growth_dorms: bool = Field(default=False, strict=True)
+    growth_karma_pad: bool = Field(default=False, strict=True)
+    karma_pad_limit: int = Field(default=0, ge=0, le=50, strict=True)
+    karma_pad_reserves: dict[
+        Literal["碳", "碳素", "碳素组", "基础加固建材", "进阶加固建材", "高级加固建材",
+                "源岩", "代糖", "酯原料", "异铁碎片", "双酮", "破损装置",
+                "固源岩", "糖", "聚酸酯", "异铁", "酮凝集", "装置"],
+        Annotated[int, Field(ge=0, le=999999, strict=True)],
+    ] = Field(default_factory=dict)
+    growth_income: bool = Field(default=False, strict=True)
+    growth_multi: bool = Field(default=False, strict=True)
+    growth_factories: list[Annotated[int, Field(strict=True, ge=1, le=9)]] = Field(default_factory=list, max_length=9)
+    growth_trades: list[Annotated[int, Field(strict=True, ge=1, le=9)]] = Field(default_factory=list, max_length=9)
+    growth_products: list[Literal["赤金", "基础作战记录", "初级作战记录", "中级作战记录"]] = Field(
+        default_factory=list, max_length=4,
+    )
+    growth_production_limit: int = Field(default=0, ge=0, le=99, strict=True)
+    growth_gold_reserve: int = Field(default=0, ge=0, le=999999, strict=True)
     material_craft: bool = False
     craft_limit: int = Field(default=1, ge=1, le=50)
     craft_lmd_limit: int = Field(default=0, ge=0, le=20000)
@@ -282,6 +354,10 @@ class DailyPolicy(BaseModel):
     material_stage: str = ""
     material_runs: int = Field(default=1, ge=1, le=50)
     sanity_clear: bool = False
+    growth_sanity: bool = Field(default=False, strict=True)
+    growth_medicine_limit: int = Field(default=1, ge=1, le=10, strict=True)
+    growth_medicine_fallback: bool = Field(default=False, strict=True)
+    growth_days: int = Field(default=2, ge=1, le=7, strict=True)
     sanity_stage: str = ""
     sanity_runs: int = Field(default=10, ge=1, le=50)
     sanity_reserve: int = Field(default=0, ge=0, le=999)
@@ -290,18 +366,131 @@ class DailyPolicy(BaseModel):
     @field_validator("material_stages")
     @classmethod
     def candidates(cls, stages: list[str]) -> list[str]:
-        if any(not re.fullmatch(r"[Ss]?[0-9]{1,2}-[0-9]{1,3}", s) for s in stages):
-            raise ValueError("按需刷取仅接受普通主题曲关卡编号，例如 1-7、S3-1。")
+        pattern = r"(?:S?[0-9]{1,2}-[0-9]{1,3}|(?:CE|LS)-[1-6]|CA-[1-5]|PR-[A-D]-[12])"
+        if any(not re.fullmatch(pattern, s, re.ASCII | re.IGNORECASE) for s in stages):
+            raise ValueError("候选清单只接受完整普通主题曲关卡或 CE、LS、CA、PR 资源关编号。")
         return list(dict.fromkeys(s.upper() for s in stages))
 
     def by_demand(self) -> bool:
-        return self.material_farm and self.material_mode in ("demand", "training", "modules")
+        return self.material_farm and (self.material_mode == "demand" or self.uses_training())
 
     def uses_training(self) -> bool:
-        return self.material_mode in ("training", "modules") and (self.material_farm or self.material_craft or self.depot_scan)
+        return self.material_mode in ("training", "modules", "growth") and (
+            self.material_farm or self.material_craft or self.depot_scan or self.growth_special or self.growth_auto_train
+        )
+
+    @model_validator(mode="after")
+    def validate_special_supply(self):
+        from core.planners.currency import AP
+
+        if self.growth_activity:
+            if not (self.growth_sanity and self.growth_special and self.material_farm):
+                raise ValueError("跟随限时活动需启用培养理智联动、按需刷材料及专项补缺。")
+            if self.growth_event_items or self.growth_event_name or self.growth_shop_name or self.growth_event_stages:
+                raise ValueError("自动活动和手填活动兑换、刷币不能同时开启。")
+            if bool(self.growth_event_limit) != bool(self.growth_event_price) or (
+                self.growth_event_runs and not self.growth_event_limit
+            ):
+                raise ValueError("自动活动兑换和补币需同时设置每日支出及单份价格上限。")
+        for names, runs, goods in (
+            (self.growth_red_stages, self.growth_red_runs, self.growth_red_items),
+            ([r.stage for r in self.growth_event_stages], 0 if self.growth_activity else self.growth_event_runs,
+             self.growth_event_items),
+        ):
+            if bool(names) != bool(runs) or (names and not goods):
+                raise ValueError("刷币需要同时指定对应的兑换商品、候选关卡和每日场次。")
+            if len(names) != len(set(names)):
+                raise ValueError("同一刷币关卡只能授权一次。")
+        if any(AP[stage][0] > self.sanity_cost_limit for stage in self.growth_red_stages) or any(
+            row.cost > self.sanity_cost_limit for row in self.growth_event_stages
+        ):
+            raise ValueError("刷币关卡费用超过单场理智上限。")
+        selected = self.growth_red_items + self.growth_event_items
+        if not self.growth_special:
+            if self.growth_factory or selected:
+                raise ValueError("请先开启专项补缺，再授权制造或兑换。")
+            return self
+        if not self.growth_resources or self.material_mode != "growth":
+            raise ValueError("专项补缺仅用于开启资源补缺的培养总预算。")
+        if not self.growth_factory and not selected and not self.growth_activity:
+            raise ValueError("专项补缺需勾选制造双芯片或选择要兑换的商品。")
+        if len(selected) != len(set(selected)):
+            raise ValueError("同一商品只能选择一种兑换来源，不能重复授权。")
+        if self.growth_red_items and not self.growth_red_limit:
+            raise ValueError("请设置每日采购凭证支出上限。")
+        if self.growth_event_items:
+            if not self.growth_event_limit or not self.growth_event_price:
+                raise ValueError("请设置每日活动币支出上限和单份价格上限。")
+            for name in (self.growth_event_name, self.growth_shop_name):
+                if not name.strip() or not name.isprintable():
+                    raise ValueError("请填写用于专项兑换的完整活动名和商店名。")
+        return self
 
     @model_validator(mode="after")
     def validate_goals(self):
+        if self.growth_penguin and not (
+            self.material_mode == "growth" and self.growth_resources and self.material_farm and self.growth_sanity
+        ):
+            raise ValueError("企鹅物流选关需开启培养总预算、资源补缺、刷材料和按总预算分配理智。")
+        if self.growth_auto_open and (not self.growth_resources or self.material_mode != "growth"):
+            raise ValueError("官网全开放公告仅适用于培养总预算的资源补缺")
+        if self.growth_open_from or self.growth_open_until:
+            if not self.growth_resources or self.material_mode != "growth":
+                raise ValueError("全开放时段仅适用于培养总预算的资源补缺")
+            for stamp in (self.growth_open_from, self.growth_open_until):
+                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}", stamp):
+                    raise ValueError("全开放时段请同时填写北京时间起止年月日和时分")
+                datetime.strptime(stamp, "%Y-%m-%dT%H:%M")
+            if self.growth_open_from >= self.growth_open_until:
+                raise ValueError("全开放截止时间必须晚于开始时间")
+        if self.growth_medicine_fallback and not (self.growth_sanity and self.expiring_medicine):
+            raise ValueError("使用其他有效期理智药需先开启培养理智联动和按需用药。")
+        if self.growth_workshop and not (self.base_shift and self.growth_sanity and self.growth_auto_train
+                                         and self.growth_expand and self.material_craft):
+            raise ValueError("加工站联动需开启基建换班、培养理智联动、自动培养、展开配方和自动合成。")
+        if (self.growth_chip_convert or self.growth_book_craft or self.growth_karma) and not self.growth_workshop:
+            raise ValueError("芯片转换、技巧概要合成与九色鹿计数须先开启加工站联动。")
+        if self.growth_karma_shifts and not self.growth_karma:
+            raise ValueError("九色鹿双保底与跨班加工须先开启九色鹿因果与业报。")
+        if self.growth_dorms and not self.growth_karma_shifts:
+            raise ValueError("多宿舍协同恢复须先开启九色鹿双保底与跨班加工。")
+        if self.growth_karma_pad and not (self.growth_karma and self.karma_pad_limit and self.karma_pad_reserves):
+            raise ValueError("自动垫刀须开启九色鹿计数，设置每日垫刀上限并明确允许消耗的余料和保留量。")
+        if self.growth_staff and not (self.base_shift and self.growth_sanity and self.growth_auto_train):
+            raise ValueError("按培养计划排班需开启基建换班、培养理智联动和按总预算培养。")
+        if any(len(set(items)) != len(items) for items in (
+            self.growth_factories, self.growth_trades, self.growth_products,
+        )):
+            raise ValueError("培养排产站号和配方各自不得重复。")
+        if self.growth_multi:
+            if not self.growth_income or not self.growth_factories:
+                raise ValueError("多站协同需先开启基建产出联动并明确选择制造站。")
+            if self.deliver_orders and not self.growth_trades:
+                raise ValueError("多站交付需明确选择贸易站。")
+            if self.growth_factory and self.growth_station not in self.growth_factories:
+                raise ValueError("双芯片指定站必须在多站制造授权范围内。")
+        if self.growth_income:
+            if not (self.base_collect and self.growth_sanity and self.growth_resources):
+                raise ValueError("按培养缺口安排基建产出需开启基建收菜、资源补缺和培养理智联动。")
+            if self.base_drone and not self.drone_limit:
+                raise ValueError("按培养缺口加速需明确设置无人机上限。")
+        if self.growth_sanity:
+            if not (self.sanity_clear and self.material_mode == "growth" and self.growth_resources):
+                raise ValueError("按总预算分配理智需开启资源补缺和自动清理智。")
+            if self.sanity_stage:
+                raise ValueError("按总预算分配理智不能同时指定清理智固定关。")
+            if not (self.material_farm or self.growth_red_runs or self.growth_event_runs):
+                raise ValueError("请至少授权刷材料、刷红票或刷活动币中的一项。")
+        if self.growth_resources and self.material_mode != "growth":
+            raise ValueError("资源补缺只适用于培养总预算。")
+        if not self.growth_resources and any(
+            s.startswith(("CE-", "LS-", "CA-", "PR-")) for s in self.material_stages
+        ):
+            raise ValueError("资源关需先选择培养总预算并开启资源补缺。")
+        if self.growth_auto_train and (
+            not self.growth_resources or not (self.operator_training or self.module_training)
+        ):
+            raise ValueError("按总预算培养需开启资源补缺，并明确授权干员或模组培养。")
         if self.operator_training and not self.training_actions:
             raise ValueError("请明确选择要执行的干员养成项目。")
         if len(set(self.training_actions)) != len(self.training_actions):
@@ -406,8 +595,11 @@ class DailyPolicy(BaseModel):
                 raise ValueError("助战名单需填写图鉴中的完整干员名，且不可重复。")
         if self.module_training and "mission" in self.module_actions and not self.module_routes:
             raise ValueError("请为模组任务指定关卡。")
-        if self.material_craft and (self.material_mode not in ("training", "modules")
-                                    or self.material_mode == "modules" and not self.module_expand):
+        if self.material_craft and (
+            not self.uses_training()
+            or self.material_mode == "modules" and not self.module_expand
+            or self.material_mode == "growth" and not self.growth_expand
+        ):
             raise ValueError("自动合成需要选择本号培养计划并展开配方。")
         if (self.depot_scan or self.by_demand()) and not self.uses_training() and not self.material_goals:
             raise ValueError("请至少设置一种材料的目标库存。")
@@ -556,8 +748,18 @@ class AutopilotAccountPolicy(BaseModel):
     )
     post_shop_clear_action: Literal["restore_normal", "keep_farming_event"] = "restore_normal"
 
+    def check_growth_shop(self):
+        if not (self.daily.growth_event_items or self.daily.growth_activity and self.daily.growth_event_limit):
+            return
+        if self.allow_activity_shop and self.activity_shop_mode != "off":
+            raise ValueError("专项活动兑换与独立活动商店兑换不能同时开启。")
+        excluded = {"".join(unicodedata.normalize("NFKC", name).split()) for name in self.activity_shop_excluded}
+        if excluded.intersection(self.daily.growth_event_items):
+            raise ValueError("专项兑换商品在活动商店排除名单中，请核对授权。")
+
     @model_validator(mode="after")
     def check_rewards(self):
+        self.check_growth_shop()
         if "event" in self.reward_claims and not self.reward_event.configured():
             raise ValueError("活动领奖须指定活动全名，开始时间须早于领奖截止时间。")
         return self

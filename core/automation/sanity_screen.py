@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from core.automation import battles, sanity_policy
+from core.automation import battles, sanity_policy, stage_calendar
 from core.automation.daily_screen import DailyScreen
 from core.automation.rewards import template_files
 from core.automation.session import ActionBlocked
@@ -52,6 +52,26 @@ DELEGATE = [
 ]
 
 
+def stage_paths(stages, regions):
+    """Select templates for both recent-stage replay and navigation from the terminal."""
+    paths = [COST]
+    prefixes = {stage.rsplit("-", 1)[0] for stage in stages}
+    if prefixes.intersection(RESOURCE):
+        paths.append("StageNavigation/Resource/StageResource")
+    episodes = {
+        prefix.removeprefix("S").zfill(2)
+        for prefix in prefixes
+        if re.fullmatch(r"S?[0-9]{1,2}", prefix)
+    }
+    if episodes:
+        paths.append("StageNavigation/Episode/StageTheme")
+        for episode in sorted(episodes):
+            name = episode + "@EnterEpisodeNew"
+            regions[name] = (0, 0, 1280, 720)
+            paths.append("StageNavigation/Episode/" + name)
+    return paths
+
+
 def inputs(account, step):
     regions = REGIONS.copy()
     if step == "expiring_medicine":
@@ -61,14 +81,8 @@ def inputs(account, step):
     elif step == "annihilation":
         paths = DELEGATE
     else:
-        prefix = getattr(account.autopilot.daily, sanity_policy.STAGES[step]).rsplit("-", 1)[0]
-        paths = [COST]
-        if prefix in RESOURCE:
-            paths.append("StageNavigation/Resource/StageResource")
-        elif re.fullmatch(r"S?[0-9]{1,2}", prefix):
-            name = prefix.removeprefix("S").zfill(2) + "@EnterEpisodeNew"
-            regions[name] = (0, 0, 1280, 720)
-            paths.extend(["StageNavigation/Episode/StageTheme", "StageNavigation/Episode/" + name])
+        stage = getattr(account.autopilot.daily, sanity_policy.STAGES[step])
+        paths = stage_paths([stage], regions)
     digest, templates = template_files(account.maa_dir, paths, regions)
     if step == "annihilation":
         # Only the left emblem is stable. The rest of the tile contains the weekly counter.
@@ -214,7 +228,75 @@ class CombatScreen(DailyScreen):
         }
 
 
+class StageClosed(ActionBlocked):
+    """A named supply or chip stage is explicitly closed on this screen."""
+
+    def __init__(self, stage: str):
+        self.stage = stage
+        super().__init__(f"已核实 {stage} 当前未开放。")
+
+
+_CLOSED = re.compile(r"(?:(?:本|该)?关卡)?(?:今日|当前|暂|尚)?(?:未开放|已关闭|开放时间已过)[。!]?")
+_CLOSURE_WORDS = ("未开放", "已关闭", "开放时间已过")
+
+
+def check_resource_closure(page: CombatScreen, stage: str, *, detail=False):
+    """Only a verified detail or a status attached to the target card can reschedule it."""
+    if stage.rsplit("-", 1)[0] not in RESOURCE:
+        return
+    require("未解锁" not in page.text, "资源关尚未解锁。")
+    if not any(word in page.text for word in _CLOSURE_WORDS):
+        return
+    key = stage_calendar.family(stage)
+    reason = "资源关开放状态未能与目标唯一对应。"
+    require(key and not any(t in page.text for t in (
+        "已锁定", "未通关", "无法代理", "代理指挥不可用", "活动已结束", "已开放", "开放中",
+    )), reason)
+    markers = [(t, x, y) for t, x, y in page.words if any(w in t for w in _CLOSURE_WORDS)]
+    targets = {stage, RESOURCE[key]}
+    require(markers, reason)
+    if detail:
+        # _check_detail already established the title and normal start button.
+        codes = [code for text, _, _ in page.words for code in battles._BATTLE_CODE.findall(text)]
+        require(set(codes) == {stage} and len(markers) == 1, reason)
+        require(not any(name in page.text for k, name in RESOURCE.items() if k != key), reason)
+        label, x, y = markers[0]
+        require(not any(
+            name in ("代理指挥", "自动代理", "突袭模式", "商店", "活动")
+            and abs(x - a) <= 165 and abs(y - b) <= 24
+            for name, a, b in page.words
+        ), reason)
+        if _CLOSED.fullmatch(label) or any(
+            label.startswith(t) and _CLOSED.fullmatch(label[len(t):].removeprefix(":")) for t in targets
+        ):
+            raise StageClosed(stage)
+        raise ActionBlocked(reason)
+
+    # On a resource list a neighbouring card can be closed while our target is open.
+    titles = [(t, x, y) for t, x, y in page.words
+              if t in RESOURCE.values() or battles._BATTLE_CODE.fullmatch(t)]
+    owners = []
+    for text, x, y in markers:
+        if _CLOSED.fullmatch(text):
+            nearby = [t for t, a, b in titles if (
+                (abs(x - a) <= 44 and 0 < y - b <= 80)
+                or (0 < x - a <= 165 and abs(y - b) <= 22)
+            )]
+            require(len(nearby) == 1, reason)
+            owners.append(nearby[0])
+        else:
+            named = [t for t in (*RESOURCE.values(), stage)
+                     if text.startswith(t) and _CLOSED.fullmatch(text[len(t):].removeprefix(":"))]
+            require(len(named) == 1, reason)
+            owners.append(named[0])
+    if targets.intersection(owners):
+        require(sum(t in targets for t in owners) == 1, reason)
+        raise StageClosed(stage)
+
+
 def verify_detail(page: CombatScreen, stage: str):
+    if "开始行动" not in page.text:
+        check_resource_closure(page, stage)
     battles._check_detail(page.frame, stage)
     battles._single_run(page.frame)
     if any(
@@ -222,3 +304,4 @@ def verify_detail(page: CombatScreen, stage: str):
         for t, _, _ in page.inside((930, 550, 1280, 640))
     ):
         raise ActionBlocked("未确认单次代理，请关闭连续代理。")
+    check_resource_closure(page, stage, detail=True)

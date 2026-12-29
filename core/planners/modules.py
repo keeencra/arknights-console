@@ -5,11 +5,11 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.planners import deadlines
 from core.services.items import item_of
 
 
-class Target(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class Target(deadlines.Target):
     module: str = Field(min_length=1, max_length=96)
     priority: int = Field(ge=1, le=4)
     level: int = Field(ge=1, le=3)
@@ -34,24 +34,10 @@ class PlanError(ValueError):
     """A validation message safe to show to the user."""
 
 
-def estimate(plan: Plan, options: dict[str, dict], stock: dict[str, int]) -> dict[str, Any]:
-    """Allocate the same units only once. Unknown stock stays unknown at every step."""
-    used: Counter[str] = Counter()
+def requirements(plan: Plan, options: dict[str, dict]):
+    """Yield only the incremental cost of each upgrade across priority tiers."""
     previous: dict[str, Target] = {}
-    steps = []
-
-    def budget(item: str, required: int, committed: int = 0) -> dict:
-        available = stock.get(item)
-        if available is not None:
-            reserve = plan.reserve if item == "4001" else 0
-            available = max(0, available - reserve - committed)
-        return {
-            "id": item, "name": item_of(item).name, "required": required,
-            "available": available,
-            "gap": None if available is None else max(0, required - available),
-        }
-
-    for target in sorted(plan.targets, key=lambda row: row.priority):
+    for target in sorted(plan.targets, key=deadlines.key):
         mid = target.module
         module = options.get(mid)
         if not module:
@@ -68,11 +54,33 @@ def estimate(plan: Plan, options: dict[str, dict], stock: dict[str, int]) -> dic
         upgrades = module["costs"][start:target.level]
         for upgrade in upgrades:
             cost.update(upgrade)
-        steps.append({
+        yield {
             **target.model_dump(),
             "start": start,
             "unlisted": any(not cost for cost in upgrades),
             "trust": module["trust"][target.level - 1],
+        }, cost
+
+
+def estimate(plan: Plan, options: dict[str, dict], stock: dict[str, int]) -> dict[str, Any]:
+    """Allocate the same units only once. Unknown stock stays unknown at every step."""
+    used: Counter[str] = Counter()
+    steps = []
+
+    def budget(item: str, required: int, committed: int = 0) -> dict:
+        available = stock.get(item)
+        if available is not None:
+            reserve = plan.reserve if item == "4001" else 0
+            available = max(0, available - reserve - committed)
+        return {
+            "id": item, "name": item_of(item).name, "required": required,
+            "available": available,
+            "gap": None if available is None else max(0, required - available),
+        }
+
+    for step, cost in requirements(plan, options):
+        steps.append({
+            **step,
             "materials": [budget(item, count, used[item]) for item, count in cost.items()],
         })
         used.update(cost)

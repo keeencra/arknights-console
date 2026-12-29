@@ -314,30 +314,392 @@ export interface MaterialStage {
   stage: string
   cost: number
   drops: string[]
+  event?: string
+  activity_id?: string
 }
+
+export interface GrowthStaff {
+  at: string | null
+  linked: boolean
+  notes: string[]
+  shifts: {
+    room: string
+    role: 'assistant' | 'factory' | 'dorm'
+    name: string
+    priority: number
+    start: string | null
+    finish: string | null
+    morale: number | null
+    remaining: number | null
+    bonus: number
+    skill: string
+    detail: string
+  }[]
+}
+
+export interface GrowthWork {
+  staff?: GrowthStaff | null
+  latest_supply: string | null
+  finish: string | null
+  rooms: {
+    name: string
+    state: 'unknown' | 'idle' | 'busy'
+    at: string | null
+    free_at: string | null
+  }[]
+  tasks: {
+    name: string
+    kind: 'mastery' | 'factory' | 'mission'
+    priority: number
+    deadline: string | null
+    start: string | null
+    finish: string | null
+    seconds: number | null
+    source: string
+    count: number
+    status: 'planned' | 'active' | 'unknown' | 'risk'
+  }[]
+}
+
+export interface GrowthIncome {
+  linked: boolean
+  at: string | null
+  source: string
+  multi?: {
+    factories: number[]
+    trades: number[]
+    products: string[]
+    restore: { room: string; original: string; current: string }[]
+    notes: string[]
+  } | null
+  gaps: { lmd: number | null; xp: number | null; gold: number | null }
+  projected: { lmd: number; xp: number; gold: number }
+  drones: {
+    count: number | null
+    capacity: number | null
+    seconds_per_unit: number | null
+    reserve: number
+    limit: number
+    used: number
+  }
+  rooms: {
+    room: string
+    product: string
+    original?: string
+    crew?: string[]
+    morale?: number | null
+    efficiency: number | null
+    ready: number | null
+    remaining: number | null
+    queued: number | null
+    seconds_per_unit: number | null
+    idle?: boolean | null
+    orders?: { gold: number; lmd: number }[]
+  }[]
+  actions: {
+    at: string
+    room: string
+    kind: 'harvest' | 'orders' | 'accelerate' | 'produce' | 'check' | 'switch' | 'restore' | 'staff'
+    product: string
+    quantity: number
+    priority: number
+    detail: string
+  }[]
+  notes: string[]
+}
+
+export interface WorkshopMeter {
+  name: '因果' | '业报'
+  before: number | null
+  limit: number
+  gain: number
+}
+
+export interface WorkshopBatch {
+  category?: 'chip' | 'book' | 'building'
+  output?: number
+  parts?: Record<string, number>
+  meter?: WorkshopMeter | null
+  padding?: { target: string; reserve: Record<string, number> }
+}
+
+export interface WorkshopDorm {
+  room: string
+  rate: number
+  base: number
+  comfort: number | null
+  bonus: number
+  source: string
+  helpers: string[]
+  measured: number | null
+  helper: string
+  goal: number
+  options: { room: string; rate: number; helper: string; minutes: number; free: number }[]
+}
+
+export interface WorkshopRelay {
+  worker: string
+  action: 'rest' | 'wait' | 'assist' | 'probe' | 'pad' | 'craft' | 'normal'
+  dorm?: WorkshopDorm | null
+  counter: WorkshopMeter['name'] | ''
+  target: string
+  mood: number | null
+  room: string
+  required: number
+  next_at: string | null
+  rate: number | null
+  shifts: number
+  extra: number
+  note: string
+  meters: (Pick<WorkshopMeter, 'name' | 'before' | 'limit'> & {
+    live: boolean
+    target: string
+    need: number | null
+    use: number
+    hits: string[]
+    value: number | null
+  })[]
+}
+
+export interface WorkshopPlan {
+  fees: number
+  morale: number
+  relay?: WorkshopRelay | null
+  padding?: {
+    worker: string
+    target: string
+    used: number
+    limit: number
+    before: number | null
+    live?: boolean
+    need: number
+    note: string
+    sources: { name: string; stock: number | null; reserve: number; free: number }[]
+  } | null
+  jobs: (WorkshopBatch & {
+    name: string
+    count: number
+    cost: number
+    priority: number
+    deadline: string | null
+    worker: string
+    mood: number | null
+    use: number
+    rate: number | null
+    skill: string
+    ready: boolean
+    detail: string
+  })[]
+  notes: string[]
+  restore: { original: string; current: string } | null
+  beds?: Record<string, { original: string[]; current: string[]; helpers?: string[] }>
+  receipts: (WorkshopBatch & {
+    at: string
+    name: string
+    worker: string
+    cost: number
+    use: number
+    drops: Record<string, number>
+    meter_after?: number
+  })[]
+}
+
+export interface GrowthSchedule {
+  as_of: string
+  deadline: string
+  priority: number
+  targets: string[]
+  status: 'ready' | 'planned' | 'risk' | 'overdue' | 'unknown'
+  message: string
+  expected_sanity: number | null
+  available: number | null
+  capacity: number | null
+  reserve: number
+  shortfall: number | null
+  work?: GrowthWork | null
+  income?: GrowthIncome | null
+  workshop?: WorkshopPlan | null
+  days: {
+    day: string
+    until: string
+    natural: number | null
+    medicine: number
+    spent: number
+    runs: number
+    stages: { stage: string; runs: number; cost: number }[]
+    actions: string[]
+  }[]
+  notes: string[]
+  goals: { name: string; priority: number; deadline: string | null }[]
+}
+
+export interface PenguinStatus {
+  state: GrowthOpeningNotice['state']
+  checked_at: string | null
+  attempted_at?: string | null
+  message: string
+  stage_count: number
+  source: string
+}
+
+export interface GrowthFeedback {
+  runs: number
+  spent: number
+  matched: number
+  recent: {
+    at: string
+    stage: string
+    cost: number
+    drops: Record<string, number> | null
+    currency?: string
+    gain?: number
+  }[]
+  rates: {
+    stage: string
+    name: string
+    runs: number
+    quantity: number
+    spent: number
+    public_yield: number
+    adjusted_yield: number
+    sanity_per_item: number
+  }[]
+}
+
+export interface StageEfficiency {
+  message: string
+  stage?: string
+  expected_sanity?: number
+  candidates: {
+    stage: string
+    cost: number
+    expected_sanity: number
+    samples: number
+    materials: string[]
+    event?: string
+    activity_id?: string
+    shop_credit?: number
+  }[]
+}
+
+export interface GrowthActivityReport {
+  state: GrowthOpeningNotice['state']
+  checked_at: string | null
+  attempted_at?: string | null
+  message: string
+  events: {
+    id: string
+    name: string
+    rerun: boolean
+    start: string
+    end: string
+    shop_end: string
+    shop: string
+    currency: string
+    url: string
+    wiki: string
+    stages: { stage: string; cost: number; gain: number; drops: string[]; zone?: string; start?: string; end?: string }[]
+    offers: { name: string; price: number; pack: number; stock: number }[]
+    battle_open: boolean
+    shop_open: boolean
+  }[]
+}
+
+export interface MaterialOpening {
+  family: string
+  name: string
+  weekdays: number[]
+  open: boolean
+  next_at: string | null
+  stages: string[]
+  override: boolean
+  official?: boolean
+  observed_closed: boolean
+}
+
+export interface GrowthOpeningNotice {
+  state: 'empty' | 'ready' | 'none' | 'error' | 'stale'
+  checked_at: string | null
+  message: string
+  windows: {
+    start: string
+    end: string
+    scope: 'both' | 'supplies' | 'chips'
+    title: string
+    url: string
+    published: string
+  }[]
+}
+
+export type SpecialKind = 'factory' | 'red' | 'event'
+export type SpecialUsage = Record<SpecialKind, number> & { red_runs?: number; event_runs?: number }
 
 export interface MaterialReport {
   training?: {
+    mode?: 'growth' | 'training' | 'modules'
+    first?: DailyPolicy['growth_first']
+    priority?: number
+    training_priority?: number
+    module_priority?: number
+    module_max_level?: number
+    farm_gaps?: Record<string, number>
+    resources?: boolean
+    exp_reserve?: number
+    manual_gaps?: Record<string, number>
+    special?: {
+      name: string; kind: SpecialKind; gap: number
+      event?: string; shop?: string
+      activity?: { id: string; currency: string; price: number; pack: number }
+    }[]
     synced_at: string
     reserve: number
     lmd: number
     expand: boolean
     fees: number
-    orders: { operator: string; priority: number; step: string; costs: Record<string, number> }[]
-    jobs: { name: string; count: number; cost: number; parts: Record<string, number> }[]
+    orders: {
+      kind?: DailyPolicy['growth_first']; operator: string; priority: number; deadline?: string | null
+      step: string; costs: Record<string, number>
+    }[]
+    jobs: (WorkshopBatch & { name: string; count: number; cost: number; parts: Record<string, number> })[]
   }
-  next_craft?: { name: string; cost: number; floor: number } | null
+  next_craft?: (WorkshopBatch & { name: string; cost: number; floor: number }) | null
   at: string | null
   source: string
   current_day: boolean
   rows: { name: string; target: number; stock: number | null; gap: number | null }[]
   choices: MaterialStage[]
+  openings?: MaterialOpening[]
+  notice?: GrowthOpeningNotice | null
+  activity?: GrowthActivityReport | null
+  penguin?: PenguinStatus | null
+  feedback?: GrowthFeedback | null
+  efficiency?: StageEfficiency | null
+  schedule?: GrowthSchedule | null
+  income?: GrowthIncome | null
+  workshop?: WorkshopPlan | null
   choice: MaterialStage | null
   reason: string
 }
 
+export interface DailyBaseUsage {
+  period: string
+  rooms: string[]
+  supply: string[]
+  drones: number
+  clues: string[]
+  produced?: number
+  production_rooms?: number[]
+  harvest_rooms?: number[]
+  order_rooms?: number[]
+  switch_rooms?: number[]
+  restore_rooms?: number[]
+  drone_rooms?: string[]
+}
+
 export interface AutopilotAction {
   materials?: MaterialReport
+  daily_usage?: { special?: SpecialUsage; combat?: { expiring_medicine: number }; base?: DailyBaseUsage }
+  growth_order?: { start: number; count: number }
   cert_months?: (CertProgress & {
     green_left: number; yellow_left: number; green_reserve: number; yellow_reserve: number
   })[]
@@ -394,6 +756,7 @@ export interface RotationPlan extends RotationSettings {
 
 export interface AutopilotPlan {
   rotation?: RotationPlan | null
+  growth?: { account_id: string; days: number; until: string } | null
   reward_account_id: string | null
   daily_account_id: string | null
   batch?: BatchOptions | null
@@ -479,6 +842,7 @@ export interface AutopilotStatus {
   rotation_timer?: {
     armed: boolean; message: string; last_slot: string | null
     next_slot: string | null; remaining: number; accounts: string[]
+    growth?: boolean; until?: string | null
   }
   batch?: BatchOptions & {
     round: number; remaining: number; ends_at: string; waiting_until: string | null
@@ -505,7 +869,30 @@ export interface AutopilotStatus {
 
 export type ModuleStageKind = 'intermezzi' | 'side' | 'special'
 
-export interface DailyPolicy {
+export type GrowthDraft = Pick<DailyPolicy, 'growth_priority' | 'growth_first' | 'growth_expand'> & { accountId: string }
+
+export interface GrowthSpecialPolicy {
+  growth_special: boolean
+  growth_activity: boolean
+  growth_factory: boolean
+  growth_station: number
+  growth_factory_limit: number
+  growth_red_items: string[]
+  growth_red_limit: number
+  growth_red_reserve: number
+  growth_red_stages: string[]
+  growth_red_runs: number
+  growth_event_items: string[]
+  growth_event_name: string
+  growth_shop_name: string
+  growth_event_limit: number
+  growth_event_reserve: number
+  growth_event_price: number
+  growth_event_stages: { stage: string; cost: number; gain: number }[]
+  growth_event_runs: number
+}
+
+export interface DailyPolicy extends GrowthSpecialPolicy {
   base_collect: boolean
   deliver_orders: boolean
   base_shift: boolean
@@ -534,7 +921,37 @@ export interface DailyPolicy {
   expiry_hours: number
   material_farm: boolean
   depot_scan: boolean
-  material_mode: 'fixed' | 'demand' | 'training' | 'modules'
+  material_mode: 'fixed' | 'demand' | 'training' | 'modules' | 'growth'
+  growth_priority: number
+  growth_first: 'training' | 'modules'
+  growth_expand: boolean
+  growth_resources: boolean
+  growth_auto_open: boolean
+  growth_open_from: string
+  growth_open_until: string
+  growth_sanity: boolean
+  growth_penguin: boolean
+  growth_days: number
+  growth_medicine_limit: number
+  growth_medicine_fallback: boolean
+  growth_auto_train: boolean
+  growth_staff: boolean
+  growth_workshop: boolean
+  growth_chip_convert: boolean
+  growth_book_craft: boolean
+  growth_karma: boolean
+  growth_karma_shifts: boolean
+  growth_dorms: boolean
+  growth_karma_pad: boolean
+  karma_pad_limit: number
+  karma_pad_reserves: Record<string, number>
+  growth_income: boolean
+  growth_multi: boolean
+  growth_factories: number[]
+  growth_trades: number[]
+  growth_products: string[]
+  growth_production_limit: number
+  growth_gold_reserve: number
   material_craft: boolean
   craft_limit: number
   craft_lmd_limit: number

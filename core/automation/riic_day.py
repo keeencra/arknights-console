@@ -96,6 +96,8 @@ def linkage(observation, roster, counts):
 
 
 class DaySession(BaseSession):
+    targeted_seat = False
+
     def prepare(self, snapshot, baseline, box, full):
         layout, _, protected = _layout(snapshot)
         self.counts = tuple(len(layout[k]) for k in ("trading", "manufacture", "power"))
@@ -201,6 +203,9 @@ class DaySession(BaseSession):
         scores = {n: skill_score(n, roster, kind, product, self.counts) for n in valid}
         return sorted(valid, key=lambda n: (-scores[n], n not in dorm, n))
 
+    def changes_for(self, label, row, staff, roster, rest):
+        return assignment(label, staff, row["limit"], roster, row["product"], self.counts, self.full, rest)
+
     def staff_room(self, im, label, row, staff, roster):
         old = [p["name"] for p in staff]
         require(set(old) == set(self.field[label]), f"{label} 在岗已改变，停止后续调整。")
@@ -221,9 +226,7 @@ class DaySession(BaseSession):
         conservative = [
             {**p, "mood": min(p["mood"], self.cloud_moods.get(p["name"], 24))} for p in staff
         ]
-        outgoing, count = assignment(
-            label, conservative, limit, roster, row["product"], self.counts, self.full, rest
-        )
+        outgoing, count = self.changes_for(label, row, conservative, roster, rest)
         if count == 0:
             self.done.add(label)
             return im, staff
@@ -236,7 +239,7 @@ class DaySession(BaseSession):
         button, cards, active, available = read(im)
         require(active == set(old), f"{label} 选人页在岗与总览不一致。")
         picks = self.candidates(label, row["product"], roster, cards, available, rest)
-        if kind != "dormitory" and outgoing and all(self.moods[n] >= 10 for n in outgoing):
+        if not self.targeted_seat and kind != "dormitory" and outgoing and all(self.moods[n] >= 10 for n in outgoing):
             picks = [
                 n for n in picks if skill_score(n, roster, kind, row["product"], self.counts) > 0
             ]
@@ -246,7 +249,8 @@ class DaySession(BaseSession):
             self.changes.append({"room": label, "skip": "没有可核实的合适候选"})
             self.done.add(label)
             return im, staff
-        outgoing = outgoing[: max(0, count - (limit - len(old)))]
+        if not self.targeted_seat:
+            outgoing = outgoing[: max(0, count - (limit - len(old)))]
         if limit > 1:
             for n in outgoing:
                 require(n in cards and n in active, "取消选择目标不符。")

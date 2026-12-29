@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from core.automation import module_access, module_jobs, sanity_policy, training_supply
 from core.automation.safety import SafetyViolationError
+from core.planners import deadlines
 from core.planners.monthly_card import game_date
 from core.planners.training import catalog as operators
 from core.planners.training import item_name
@@ -102,7 +103,7 @@ def _history(account, data, db, at, day):
 
 
 def snapshot(account, data, now=None, db=None):
-    from core.services.modules import catalog, module_report
+    from core.services.modules import module_report
 
     saved = module_report(account, data)
     plan = saved["plan"]
@@ -110,20 +111,48 @@ def snapshot(account, data, now=None, db=None):
         raise ValueError("请先在「模组培养」为本号添加并保存目标。")
     box = resource(checked_path(resolve_account_dir(account, data), "latest_OperBoxData.json"))
     at = training_supply.verify_box(box, saved, now or datetime.now(UTC))
+    return {
+        "revision": saved["revision"],
+        **progress_state(account, data, db, box, at, now, plan, saved["options"]),
+    }
+
+
+def progress_state(account, data, db, box, at, now, plan, options):
+    from core.services.modules import catalog, reported_level
+
     p = account.autopilot.daily
+    cap = min(p.module_priority, p.growth_priority) if p.growth_auto_train else p.module_priority
+    # A promotion verified in the same run can satisfy a module prerequisite before
+    # the next export. Verify the original owner first, then apply monotonic receipts.
+    trained = {}
+    if p.growth_auto_train:
+        from core.automation.ledger import Ledger
+        from core.automation.operator_policy import progress as apply_training
+
+        for mid, op in options.items():
+            if op["owned"]:
+                trained[catalog()[mid]["operator"]] = {
+                    "owned": True, "elite": op["elite"], "level": op["op_level"],
+                    "skill": None, "mastery": [None] * 3,
+                }
+        apply_training(trained, Ledger(data).training_history(account, db), at)
     levels, progress, recordings, tried, access = _history(account, data, db, at, game_date(now))
     steps, cursor = [], {}
-    for goal in sorted(plan["targets"], key=lambda x: x["priority"]):
-        if goal["priority"] > p.module_priority:
+    for goal in sorted(plan["targets"], key=deadlines.key):
+        if goal["priority"] > cap:
             continue
         mid = goal["module"]
-        spec, op = catalog()[mid], saved["options"][mid]
+        spec, op = catalog()[mid], options[mid]
         cid = spec["operator"]
         name = op["name"]
         raw = training_supply.verify_owner(box, cid, op, op["op_level"])
         if operators()["operators"][cid]["name"] != name:
             raise ValueError("模组干员编号和名称不对应。")
         current = op["current"]
+        if raw.get("modules") and raw.get("equip"):
+            alternate = reported_level({"modules": raw["equip"], "module": raw.get("module")}, mid)
+            if alternate != current:
+                raise ValueError(f"{name} {spec['code']} 的模组导出有冲突，请重新同步。")
         if current is None:
             # Never turn an invalid or contradictory export into a manual level.
             entries = raw.get("modules") or raw.get("equip") or []
@@ -153,10 +182,11 @@ def snapshot(account, data, now=None, db=None):
                     "operator": cid,
                     "code": spec["code"],
                     "priority": goal["priority"],
+                    **deadlines.fields(goal.get("deadline")),
                     "current": level - 1,
                     "to": level,
-                    "elite": op["elite"],
-                    "level": op["op_level"],
+                    "elite": trained[cid]["elite"] if cid in trained else op["elite"],
+                    "level": trained[cid]["level"] if cid in trained else op["op_level"],
                     "required": spec["level"],
                     "trust": spec["trust"][level - 1],
                     "missions": spec["missions"],
@@ -164,7 +194,6 @@ def snapshot(account, data, now=None, db=None):
                 }
             )
     return {
-        "revision": saved["revision"],
         "at": at,
         "reserve": plan["reserve"],
         "progress": progress,
@@ -173,7 +202,7 @@ def snapshot(account, data, now=None, db=None):
         **access,
         "roster": box["own_opers"],
         "steps": steps,
-        "targets": plan["targets"],
+        "targets": [g for g in plan["targets"] if g["priority"] <= cap] if p.growth_auto_train else plan["targets"],
     }
 
 
@@ -192,22 +221,25 @@ def route_for(p, job, mission, state):
     return module_jobs.effective(state, raw)
 
 
-def prepare(account, data, now=None, db=None, *, refresh=False, recovery=False):
+def prepare(account, data, now=None, db=None, *, refresh=False, recovery=False, projected=None):
     from core.automation.rewards import template_files
     from core.automation.sanity_screen import COST, REGIONS
     from core.services.modules import catalog
 
     state = snapshot(account, data, now, db)
     p = account.autopilot.daily
-    jobs, locked, notes = [], set(), []
+    jobs, locked, notes, waiting = [], set(), [], set()
     for job in state["steps"]:
         mid = job["module"]
         if mid in locked:
             continue
         if job["elite"] != 2 or job["level"] < job["required"]:
-            notes.append(f"{job['name']} {job['code']} 需精二 {job['required']} 级，跳过")
-            locked.add(mid)
-            continue
+            if (projected or {}).get(job["operator"], 0) < job["required"]:
+                notes.append(f"{job['name']} {job['code']} 需精二 {job['required']} 级，跳过")
+                locked.add(mid)
+                continue
+            # Include future routes in the preview and its binding, never in live jobs.
+            waiting.add(mid)
         action = "unlock" if job["to"] == 1 else "upgrade"
         if action not in p.module_actions:
             locked.add(mid)
@@ -303,7 +335,8 @@ def prepare(account, data, now=None, db=None, *, refresh=False, recovery=False):
         **state,
         "digest": digest,
         "templates": templates,
-        "jobs": jobs,
+        "jobs": [job for job in jobs if job["module"] not in waiting],
+        "conditional": [job for job in jobs if job["module"] in waiting],
         "notes": notes,
         "copilots": copilots,
     }
@@ -353,22 +386,23 @@ def title(job, kind, index=None, stage=None):
     return base + f"{LABELS[kind]}至 {job['to']} 级"
 
 
-def describe(state, p):
-    lines = [
+def describe(state, p, *, prerequisites_only=False):
+    lines = [] if prerequisites_only else [
         f"干员同步 {state['at'].isoformat()}，保留 {state['reserve']} 龙门币、{p.module_block_reserve} 模组数据块"
     ]
-    for job in state["jobs"]:
+    for job in [*state["jobs"], *state.get("conditional", [])]:
         for i, stage in routes(p, job, state).items():
             route = route_for(p, job, i, state)
             method = module_jobs.describe(state, route, p)
             lines.append(
-                f"P{job['priority']} · {title(job, 'mission', i, stage)} · {module_conditions.instruction(route)} · {method}"
+                f"{deadlines.label(job)} · {title(job, 'mission', i, stage)} · "
+                f"{module_conditions.instruction(route)} · {method}"
             )
         kind = "unlock" if job["to"] == 1 else "upgrade"
-        if kind in p.module_actions:
+        if kind in p.module_actions and not prerequisites_only:
             cost = "、".join(f"{item_name(k)} × {n}" for k, n in job["costs"].items())
             lines.append(
-                f"P{job['priority']} · {title(job, kind)} · 信赖 ≥ {job['trust']}% · {cost}"
+                f"{deadlines.label(job)} · {title(job, kind)} · 信赖 ≥ {job['trust']}% · {cost}"
             )
     return lines + module_access.describe(state, p) + state["notes"]
 
@@ -663,7 +697,8 @@ def targets(p, u):
         selection.append(
             f"其中 PRTS 自动编队最多 {cap} 场，"
             + ("" if p.module_support else "不借助战、")
-            + "不补理智"
+            + ("按培养缺口共用药剂额度" if p.growth_sanity and p.growth_auto_train and p.expiring_medicine
+               else "不补理智")
         )
         if p.module_low_cost:
             selection.append(
@@ -737,8 +772,9 @@ def targets(p, u):
             selection.append(
                 f"战败优化今日还可尝试 {retries} 场，含在本地生成额度内。核实战败后仅用同关候选，歼敌不足一半优先加强防守，达到一半优先输出，缺少数据时按演练顺序"
             )
+    cap = min(p.module_priority, p.growth_priority) if p.growth_auto_train else p.module_priority
     return [
-        f"优先级至 P{p.module_priority} · 模组最高 {p.module_max_level} 级 · 今日还可解锁或升级 {steps} 步，最多再花 {max(0, p.module_lmd_limit - u['module_lmd'])} 龙门币",
+        f"优先级至 P{cap} · 模组最高 {p.module_max_level} 级 · 今日还可解锁或升级 {steps} 步，最多再花 {max(0, p.module_lmd_limit - u['module_lmd'])} 龙门币",
         f"今日最多再作战 {runs} 场，单场 ≤ {p.sanity_cost_limit} 理智，保留 {p.sanity_reserve}",
         *selection,
     ]

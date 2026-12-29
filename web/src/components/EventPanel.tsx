@@ -3,6 +3,7 @@ import { saveOperations, useOperations } from './useOperations'
 import { ACTIVITY_SHOP_OPTIONS } from './policyOptions'
 import ShopComparison from './ShopComparison'
 import { EventRotationSettings, eventError } from './EventRotationSettings'
+import { activityShop, independentShop, shopConflict } from './growthPolicy'
 import { formatTime } from './DataSource'
 import type {
   HealthResponse,
@@ -490,6 +491,15 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
                 </div>
               </div>
 
+              {activityShop(policyDraft.daily) && <p className={independentShop(policyDraft) ? 'text-warn' : 'note-line'}>
+                {independentShop(policyDraft) && shopConflict}
+                本号已授权按培养缺口自动兑换活动商品。要启用独立兑换，请先在设置向导中清空自动兑换和补币额度并保存。
+              </p>}
+              {!!policyDraft.daily.growth_event_items?.length && <p className={independentShop(policyDraft) ? 'text-warn' : 'note-line'}>
+                {independentShop(policyDraft) && shopConflict}
+                本号已在培养总预算中授权「{policyDraft.daily.growth_event_name} · {policyDraft.daily.growth_shop_name}」按缺口兑换
+                {policyDraft.daily.growth_event_items.join('、')}。如需开启此处独立兑换，请先在设置向导中取消专项活动商品并保存。
+              </p>}
               {shop}
               <div className="form-grid">
                 <label className="field">

@@ -39,6 +39,16 @@ def _find_latest_export(search_dirs: list[Path], keyword: str) -> Path | None:
     return max(candidates, key=lambda p: p.stat().st_mtime)
 
 
+def export_directories(account: AccountConfig) -> list[Path]:
+    """Keep the source ownership check in sync with automatic export discovery."""
+    if account.maa_export_dir:
+        return [Path(account.maa_export_dir).expanduser()]
+    if account.maa_dir:
+        maa = Path(account.maa_dir)
+        return [maa / "debug", maa / "data", maa]
+    return []
+
+
 def sync_account_exports(
     account: AccountConfig,
     data_dir: Path,
@@ -46,16 +56,12 @@ def sync_account_exports(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Copy newest MAA exported OperBox/Depot JSONs into data/accounts/<id>/."""
-    search_dirs: list[Path] = []
+    search_dirs = export_directories(account)
     if account.maa_export_dir:
-        source = Path(account.maa_export_dir).expanduser()
+        source = search_dirs[0]
         if any((source / name).is_file() for _, name in EXPORT_PATTERNS):
             # An archive with latest_* files is read directly, never written to.
             return {"account_id": account.id, "dest_dir": str(source), "updated": []}
-        search_dirs.append(source)
-    elif account.maa_dir:
-        maa = Path(account.maa_dir)
-        search_dirs.extend([maa / "debug", maa / "data", maa])
 
     dest_dir = archive_directory(account, data_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)

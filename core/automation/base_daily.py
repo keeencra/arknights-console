@@ -33,7 +33,7 @@ def local_roster(account, data):
     return state["snapshot"], box
 
 
-def inputs(account, data, step):
+def inputs(account, data, step, *, linked=False):
     if tuple(account.emulator.expected_resolution) != (1920, 1080):
         raise ValueError("日常基建操作需 1920×1080 横屏。")
     if not account.maa_dir:
@@ -53,16 +53,35 @@ def inputs(account, data, step):
             raise ValueError(f"本号 MAA 识别资源缺失或异常，请核对 {name}。") from exc
     p = account.autopilot.daily
     snapshot, box, roster, templates, total = None, {}, {}, {}, 0
-    if step == "base_shift" or (step == "base_collect" and p.deliver_orders):
+    income = linked and step in ("base_collect", "base_drone") and p.growth_income
+    if income or step == "base_shift" or (step == "base_collect" and p.deliver_orders):
         try:
             snapshot, box = local_roster(account, data)
+            if linked and p.growth_multi:
+                from core.services.base_income import current_layout
+
+                snapshot = current_layout(account, data, snapshot)
             roster = skills(box)
             total = validate_ready(snapshot, roster)
             # Bind the reviewed roster and layout, never credentials or live requests.
-            digest.update(json.dumps([snapshot, box], sort_keys=True, ensure_ascii=False).encode())
+            basis = snapshot
+            if linked:
+                # A linked shift changes occupants and morale. Bind the layout,
+                # assigned recipes, roster and character, then rescan each room.
+                basis = [
+                    skland.scope(account), snapshot["chars"],
+                    [[r["slot"], r["kind"], r["level"], "" if p.growth_multi else r.get("product", "")]
+                     for r in snapshot["rooms"]],
+                ]
+            digest.update(json.dumps([basis, box], sort_keys=True, ensure_ascii=False).encode())
         except (KeyError, TypeError, OSError, skland.LinkError, ActionBlocked) as exc:
             raise ValueError("无法核实本号本地布局或干员明细，请先检查基建经营中心。") from exc
-    if step in ("base_drone", "base_clue"):
+    if income:
+        from core.automation.income_live import controls
+
+        key, templates = controls(account.maa_dir, p)
+        digest.update(key.encode())
+    elif step in ("base_drone", "base_clue"):
         from core.automation.base_special import load_controls
 
         key, templates = load_controls(account.maa_dir, step, p.drone_product)
@@ -73,6 +92,8 @@ def inputs(account, data, step):
 class DailyBase(DaySession):
     """Reuse the verified room picker. All writes go through LiveSession.begin."""
 
+    linked = False
+
     def __init__(self, live: LiveSession):
         self.live = live
         self.policy = live.account.autopilot.daily
@@ -80,7 +101,7 @@ class DailyBase(DaySession):
         self.period = live.base_period
         data = live.ledger.data_dir
         key, self.snapshot, self.box, self.roster, self.templates, _ = inputs(
-            live.account, data, live.step
+            live.account, data, live.step, linked=self.linked
         )
         require(key == live.daily_digest, "基建模型、模板、布局或干员档案已变化，请重新演练。")
         self.usage = live.ledger.daily_usage(live.account, self.day)["base"]
@@ -178,7 +199,9 @@ class DailyBase(DaySession):
         self.usage = self.ledger.daily_usage(self.account, self.day)["base"]
 
     def staff_room(self, im, label, row, staff, roster):
-        if not self.live.remaining or label in self.usage["rooms"]:
+        if not self.live.remaining or (
+            label in self.usage["rooms"] and not getattr(self, "restoring", lambda _: False)(label)
+        ):
             return im, staff
         self.selection = (self.reader.cards(im)[label][1], row["limit"])
         return super().staff_room(im, label, row, staff, roster)

@@ -57,8 +57,17 @@ def _layout(snapshot):
         if len(r["staff"]) > cap:
             raise ValueError("在岗人数与房间等级不符，请核对工位。")
         product = FORMULAS.get(r["product"], "")
+        # Only a role-scoped multi-station projection may admit a chip line.
+        # A regular RIIC schedule still rejects nonstandard recipes.
+        chip = (
+            kind == "manufacture"
+            and slot in snapshot.get("_chip_slots", {})
+            and snapshot["_chip_slots"][slot] == r["product"]
+        )
+        if chip:
+            product = "F_ASC"
         if (kind == "trading" and product != "LMD") or (
-            kind == "manufacture" and product not in ("Pure Gold", "Battle Record")
+            kind == "manufacture" and not chip and product not in ("Pure Gold", "Battle Record")
         ):
             raise ValueError(f"{r['kind']} {slot} 配方未知或暂不支持，未改动原排班。")
         groups[kind].append(

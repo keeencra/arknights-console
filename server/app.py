@@ -64,7 +64,16 @@ from core.planners.prts import demo_recommend_jobs, recommend_jobs
 from core.planners.riic import generate_riic_schedule, parse_external_riic_json
 from core.planners.riic_adjust import adjust_riic
 from core.planners.training import catalog as training_catalog
-from core.services import catalog_ocr, collection, modules, skland, snapshots, training
+from core.services import (
+    catalog_ocr,
+    collection,
+    growth_budget,
+    modules,
+    plan_data,
+    skland,
+    snapshots,
+    training,
+)
 from core.services.accounts import read_account_snapshot
 from core.services.briefing import account_briefing
 from core.services.collector import (
@@ -85,6 +94,7 @@ from core.services.overview import (
     scheduled_tasks_overview,
 )
 from core.services.updates import check_updates
+from server.openings import mount_notices
 from server.riic import mount_base
 from server.rotation import RotationTimer
 from server.terminal import mount_terminal, protect_request
@@ -119,6 +129,7 @@ class AutopilotRunRequest(BaseModel):
     confirm_spend: StrictBool = False
     confirm_batch: StrictBool = False
     confirm_rotation: StrictBool = False
+    confirm_growth: StrictBool = False
 
 
 class ResolveRequest(BaseModel):
@@ -170,6 +181,8 @@ def create_app(
 
     def activate():
         if start_background_collector and not app.state.config.demo_mode:
+            for sync in notice_services:
+                sync.configure()
             sky.start(lambda: (app.state.config, app.state.data_dir))
             if app.state.config.active_accounts():
                 collector.start_loop(lambda: (app.state.config, app.state.data_dir))
@@ -186,6 +199,8 @@ def create_app(
                 activate()
             yield
         finally:
+            for sync in notice_services:
+                sync.stop()
             if app.state.updater:
                 app.state.updater.stop()
             sky.stop.set()
@@ -257,6 +272,7 @@ def create_app(
     device_lock = threading.Lock()
     timer = RotationTimer(app.state, device_lock)
     app.state.rotation_timer = timer
+    notice_services = mount_notices(app)
 
     @contextmanager
     def exclusive_device_access() -> Iterator[None]:
@@ -432,6 +448,9 @@ def create_app(
             app.state.config = payload
             app.state.config_path = saved
             app.state.data_dir = payload.resolved_data_dir(saved.parent)
+            if start_background_collector:
+                for sync in notice_services:
+                    sync.configure()
             guard.safety = payload.safety
             guard.audit_log_path = app.state.data_dir / "logs" / "audit.jsonl"
             if schedule_only:
@@ -485,7 +504,7 @@ def create_app(
             config=current, stopped=guard.emergency_stop.is_triggered,
         )
 
-    def plan_response(account_id: str, report, edit=None, *, save: bool = False):
+    def plan_response(account_id: str, report, edit=None, *, save: bool = False, **options):
         current = app.state.config
         if current.demo_mode or not current.active_accounts():
             if save:
@@ -496,11 +515,25 @@ def create_app(
         else:
             account = selected_account(current, account_id)
         try:
+            if account is not None:
+                plan_data.ensure_unique_source(account, current.accounts, app.state.data_dir)
+            if edit is None and not save:
+                return report(account, app.state.data_dir, **options)
             return report(account, app.state.data_dir, edit, save=save)
         except (modules.PlanError, SafetyViolationError) as exc:
             raise HTTPException(409, str(exc)) from exc
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise HTTPException(409, "无法核对本号培养计划、目录或导出，请检查文件。") from exc
+
+    @app.get("/api/accounts/{account_id}/growth-budget")
+    def get_growth_budget(
+        account_id: str, priority: int = Query(4, ge=1, le=4),
+        first: growth_budget.Kind = "training", craft: bool = False,
+    ) -> dict:
+        return plan_response(
+            account_id, growth_budget.report, priority=priority, first=first, craft=craft,
+            accounts=tuple(app.state.config.accounts),
+        )
 
     @app.get("/api/accounts/{account_id}/training")
     def get_training(account_id: str) -> dict:
@@ -971,10 +1004,12 @@ def create_app(
         batch: BatchOptions | None = None, reward_account_id: str | None = None,
         daily_account_id: str | None = None,
         rotation: RotationMode | None = None,
+        growth_account_id: str | None = None,
     ) -> dict[str, Any]:
         try:
             plan = autopilot_mgr.dry_run(
-                app.state.config, app.state.data_dir, guard, batch, reward_account_id, daily_account_id, rotation
+                app.state.config, app.state.data_dir, guard, batch, reward_account_id, daily_account_id, rotation,
+                growth_account_id,
             )
         except (OSError, ValueError, sqlite3.Error, RuntimeError) as exc:
             if rotation == "resume":
@@ -1002,11 +1037,12 @@ def create_app(
             state = autopilot_mgr.start_apply(
                 app.state.config, app.state.data_dir, guard, plan_id=req.plan_id,
                 confirm=req.confirm, confirm_spend=req.confirm_spend, confirm_batch=req.confirm_batch,
-                confirm_rotation=req.confirm_rotation, arm=timer.arm,
+                confirm_rotation=req.confirm_rotation, confirm_growth=req.confirm_growth, arm=timer.arm,
                 release=device_lock.release, valid=valid,
             )
             transferred = True
-            return {"ok": True, "state": state, "message": "已启用定时轮换。" if state == "armed"
+            return {"ok": True, "state": state, "message": "已启用本号跨天培养。" if state == "armed" and timer.status().get("growth")
+                    else "已启用定时轮换。" if state == "armed"
                     else "已接收本轮执行请求，请查看核验结果。"}
         except SafetyViolationError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc

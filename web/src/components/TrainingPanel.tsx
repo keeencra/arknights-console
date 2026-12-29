@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { AccountOverview, ExportInfo } from '../types'
 import { ExportSource, formatTime } from './DataSource'
-import { Totals, type Material } from './ModuleShared'
+import { DeadlineField, DeadlineHint, Totals, type Material } from './ModuleShared'
 
 type Goal = {
   operator: string; priority: number; elite: number; level: number; skill: number; mastery: number[]
+  deadline?: string | null
   current_skill?: number; current_mastery?: Array<number | null>
 }
 type Plan = { targets: Goal[]; reserve: number; exp_reserve: number; craft: boolean; estimate_unknown: boolean }
@@ -18,7 +19,12 @@ type Report = {
   skland?: {at: number; count: number}
   account_id: string; revision: string; saved_at: string | null; plan: Plan
   options: Record<string, Operator>; sources: { box: ExportInfo; depot: ExportInfo }
-  rows: Array<{ steps: Step[]; uncertain: string[] }>; totals: Material[]
+  rows: Array<{ operator?: string; steps: Step[]; uncertain: string[] }>; totals: Material[]
+}
+
+// Allocations may follow deadlines while the editor retains the saved same-priority order.
+function rowsByOperator(report: Report) {
+  return new Map(report.rows.map((row, i) => [row.operator ?? report.plan.targets[i].operator, row] as const))
 }
 
 async function request(id: string, method: 'GET' | 'PUT' | 'POST', signal?: AbortSignal, draft?: Plan, revision?: string) {
@@ -45,14 +51,16 @@ export function TrainingSource({ id }: { id: string }) {
   if (data === undefined) return <p role="status">正在读取本号培养计划…</p>
   if (!data || data.account_id !== id || !data.saved_at || !data.plan.targets.length)
     return <p className="text-warn">请先在「作战规划 → 常规培养」添加干员并保存本号计划。</p>
+  const rows = rowsByOperator(data)
   return <>
     <div className="card-head"><strong>常规培养 · {data.plan.targets.length} 名干员</strong>
       <span className="muted-small">已保存 {formatTime(data.saved_at)}</span></div>
-    <div className="module-chips">{data.plan.targets.map((t, i) =>
+    <div className="module-chips">{data.plan.targets.map(t =>
       <span className="tag" key={t.operator}>P{t.priority} · {data.options[t.operator].name} · 精{t.elite} Lv.{t.level}
         {t.skill > 0 && ' · 技能 ' + t.skill}
         {t.mastery.map((n, j) => n > 0 && ' · ' + (j + 1) + ' 技能专' + n)}
-        {!!data.rows[i]?.uncertain.length && ' · 待核实'}</span>)}</div>
+        {t.deadline && ' · 北京时间 ' + t.deadline.slice(0, 16).replace('T', ' ') + ' 截止'}
+        {!!rows.get(t.operator)?.uncertain.length && ' · 待核实'}</span>)}</div>
     <p className="muted-small">保留 {data.plan.reserve.toLocaleString()} 龙门币、{data.plan.exp_reserve.toLocaleString()} 经验 · {data.plan.craft ? '按缺口展开配方' : '仅补成品，需在常规培养开启配方展开后才能自动合成'}</p>
   </>
 }
@@ -154,6 +162,7 @@ export default function TrainingPanel({ account, demo }: { account: AccountOverv
     ? <p role="alert">{error} <button className="btn" onClick={reset}>重新读取</button></p> : '正在核对干员档案…'
   const plan = draft ?? base.plan
   const result = draft ? preview : base
+  const rows = result && rowsByOperator(result)
   const options = Object.entries(base.options).filter(([cid, op]) => op.owned &&
     !plan.targets.some(t => t.operator === cid) && op.name.toLowerCase().includes(search.trim().toLowerCase()))
     .sort(([, a], [, b]) => b.rarity - a.rarity || a.name.localeCompare(b.name, 'zh-CN'))
@@ -224,13 +233,15 @@ export default function TrainingPanel({ account, demo }: { account: AccountOverv
         <label><input type="checkbox" checked={plan.estimate_unknown}
           onChange={e => change({ estimate_unknown: e.target.checked })} /> 未知技能按 1 级、未知专精按 0 估算</label>
       </div>
-      <p className="muted-small">按 P1 至 P4 分配库存。精二且技能七级时可设置专精。经验按整级计算，未扣当前等级内进度。缺少任一类作战记录时总经验待核实。</p>
+      <DeadlineHint />
+      <p className="muted-small">精二且技能七级时可设置专精。经验按整级计算，未扣当前等级内进度。缺少任一类作战记录时总经验待核实。保存后可到「培养总预算」与模组一起核算。</p>
       {error && <p className="alert" role="alert">{error}</p>}
       {!plan.targets.length && <p className="module-empty">添加已持有的干员即可试算。请使用含编号、精英阶段和等级的国服 MAA 导出。</p>}
       <div className="module-grid">
         <div className="module-steps">{plan.targets.map((goal, i) => {
           const op = base.options[goal.operator]
-          const row = result?.rows[i]
+          const row = rows?.get(goal.operator)
+          const patch = (values: Partial<Goal>) => targets(plan.targets.map(t => t === goal ? { ...t, ...values } : t))
           return <article className="panel module-step" key={goal.operator}>
             <div className="module-toolbar"><strong>{op.name} · {op.rarity} 星</strong>
               <div className="actions">
@@ -242,8 +253,9 @@ export default function TrainingPanel({ account, demo }: { account: AccountOverv
             {op.owned ? <>
               {op.trust != null && <span className="tag">信赖 {op.trust}%</span>}
               <span className="muted-small">当前 E{op.elite} L{op.level} · 技能 {op.skill ?? '待核实'} · 专精 {op.mastery.slice(0, op.limits.length).map(n => n ?? '?').join(' / ') || '—'}</span>
-              <TargetFields op={op} goal={goal} patch={p => targets(plan.targets.map(t => t === goal ? { ...t, ...p } : t))} />
+              <TargetFields op={op} goal={goal} patch={patch} />
             </> : <span className="text-warn">导出暂缺，已保留目标。</span>}
+            <DeadlineField name={op.name} value={goal.deadline} disabled={!op.owned} onChange={deadline => patch({ deadline })} />
             {row && op.owned && <>
               {!!row.uncertain.length && <p className="text-warn">{row.uncertain.join('、')}待核实，{plan.estimate_unknown ? '已按最低等级估算' : '未计入相关费用'}。</p>}
               {row.steps.length > 0 ? <Materials step={row.steps[0]} /> : !row.uncertain.length && <span className="module-ok">已达到当前目标</span>}

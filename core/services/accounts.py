@@ -246,6 +246,28 @@ def _summarize_counts(counts: dict[str, int | float]) -> dict[str, Any]:
     }
 
 
+def roster_from_export(own_opers: list) -> dict[str, dict[str, Any]]:
+    box_map = {}
+    for oper in own_opers:
+        if not isinstance(oper, dict):
+            continue
+        name = oper.get("name")
+        if not isinstance(name, str) or not name or oper.get("own") is False:
+            continue
+        box_map[name] = {
+            "char_id": oper.get("id") or oper.get("charId"),
+            "elite": int(oper.get("elite") or 0),
+            "level": int(oper.get("level") or 0),
+            "potential": int(oper.get("potential") or 0),
+            "rarity": int(oper.get("rarity") or 0),
+            "skill_level": oper.get("skill_level") or oper.get("skillLevel"),
+            "skills": oper.get("skills"),
+            "modules": oper.get("modules") or oper.get("equip"),
+            "module": oper.get("module"),
+        }
+    return box_map
+
+
 def read_account_snapshot(
     account_id: str,
     account_dir: Path,
@@ -309,23 +331,7 @@ def read_account_snapshot(
             ):
                 raise ValueError("没有可解析的干员记录")
             agg = summarize_box(own_opers)
-            for oper in own_opers:
-                if not isinstance(oper, dict):
-                    continue
-                name = oper.get("name")
-                if not isinstance(name, str) or not name or oper.get("own") is False:
-                    continue
-                box_map[name] = {
-                    "char_id": oper.get("id") or oper.get("charId"),
-                    "elite": int(oper.get("elite") or 0),
-                    "level": int(oper.get("level") or 0),
-                    "potential": int(oper.get("potential") or 0),
-                    "rarity": int(oper.get("rarity") or 0),
-                    "skill_level": oper.get("skill_level") or oper.get("skillLevel"),
-                    "skills": oper.get("skills"),
-                    "modules": oper.get("modules") or oper.get("equip"),
-                    "module": oper.get("module"),
-                }
+            box_map = roster_from_export(own_opers)
             view["files"]["oper_box"] = True
             view["box"] = {
                 "present": True,

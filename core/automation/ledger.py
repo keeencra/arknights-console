@@ -18,8 +18,11 @@ from uuid import uuid4
 from core.automation import (
     cert_policy,
     daily_policy,
+    growth_calendar,
+    growth_special,
     material_policy,
     module_policy,
+    opening_cache,
     operator_policy,
 )
 from core.automation.safety import SafetyViolationError
@@ -188,11 +191,132 @@ class Ledger:
         with self._open() as db:
             return material_policy.latest(db, identity(account))
 
-    def save_material_scan(self, account, day, digest, counts, choices):
+    def penguin_notice(self, now, *, detail=False):
+        from core.automation import penguin_cache
+
+        if not self.path.exists():
+            return penguin_cache.result(detail=detail)
+        with self._open() as db:
+            return penguin_cache.read(db, now, detail=detail)
+
+    def growth_samples(self, owner, now):
+        from core.automation import growth_feedback
+
+        if not owner or not self.path.exists():
+            return growth_feedback.Samples()
+        with self._open() as db:
+            return growth_feedback.read(db, owner, now)
+
+    def growth_feedback(self, account, now):
+        owner = identity(account) if account.autopilot.expected_uid else None
+        return self.growth_samples(owner, now).summary()
+
+    def growth_calendar_context(self, owner, now, p):
+        from core.automation import growth_schedule
+
+        if not owner or not self.path.exists():
+            return growth_schedule.context(None, owner, now, p)
+        with self._open() as db:
+            return growth_schedule.context(db, owner, now, p)
+
+    def observe_growth_room(self, account, kind, station, state, seconds=None, *, trainee=None, observed=None):
+        from core.automation import rotation, work_history
+
+        if not account.autopilot.expected_uid:
+            return
+        with self._open(write=True) as db:
+            work_history.observe(db, identity(account), observed or rotation.utc_now(), kind, station, state,
+                                 seconds, trainee=trainee)
+
+    def observe_growth_energy(self, account, before, capacity, medicines=None):
+        from core.automation import growth_energy, rotation
+
+        if not account.autopilot.expected_uid:
+            return
+        with self._open(write=True) as db:
+            growth_energy.save(db, identity(account), rotation.utc_now(), before, capacity, medicines)
+
+    def attach_growth_drops(self, account, token, counts):
+        from core.automation import growth_feedback, rotation
+
+        with self._open(write=True) as db:
+            return growth_feedback.attach(db, identity(account), token, counts, rotation.utc_now())
+
+    def save_penguin_notice(self, now, rows, message):
+        from core.automation import penguin_cache
+
+        with self._open(write=True) as db:
+            penguin_cache.save(db, now, rows, message)
+            return penguin_cache.read(db, now)
+
+    def activity_notice(self, now):
+        from core.automation import activity_cache
+
+        if not self.path.exists():
+            return activity_cache.result()
+        with self._open() as db:
+            return activity_cache.read(db, now)
+
+    def save_activity_notice(self, now, events, message):
+        from core.automation import activity_cache
+
+        with self._open(write=True) as db:
+            activity_cache.save(db, now, events, message)
+            return activity_cache.read(db, now)
+
+    def opening_notice(self, now):
+        if not self.path.exists():
+            return opening_cache.result("empty")
+        with self._open() as db:
+            return opening_cache.read(db, now)
+
+    def save_opening_notice(self, now, windows):
+        with self._open(write=True) as db:
+            opening_cache.save(db, now, windows)
+            return opening_cache.read(db, now)
+
+    def closed_resources(self, account, day):
+        if not account.autopilot.expected_uid or not self.path.exists():
+            return ()
+        with self._open() as db:
+            return growth_calendar.closed(db, identity(account), day)
+
+    def record_closed(self, account, day, stage):
         if not account.autopilot.expected_uid:
             raise SafetyViolationError("未绑定仓库角色。")
         with self._open(write=True) as db:
-            return material_policy.save_scan(db, identity(account), day, digest, counts, choices)
+            growth_calendar.mark_closed(db, identity(account), day, stage)
+
+    def defer_offer(self, account, day, job, *, sold=False):
+        if not account.autopilot.expected_uid or not account.autopilot.daily.growth_activity:
+            raise SafetyViolationError("未绑定角色或未开启限时活动。")
+        with self._open(write=True) as db:
+            growth_calendar.defer_offer(db, identity(account), day, job, sold)
+
+    def save_material_scan(self, account, day, digest, counts, choices, *, red_wait=None):
+        if not account.autopilot.expected_uid:
+            raise SafetyViolationError("未绑定仓库角色。")
+        with self._open(write=True) as db:
+            return material_policy.save_scan(db, identity(account), day, digest, counts, choices,
+                                             red_wait=red_wait)
+
+    def bind_currency_quote(self, account, facts, quote):
+        """Attach one shop observation to this UID's still unused warehouse scan."""
+        owner = identity(account)
+        with self._open(write=True) as db:
+            if not account.autopilot.expected_uid or db.execute(
+                "SELECT 1 FROM actions WHERE outcome='pending'"
+            ).fetchone():
+                raise SafetyViolationError("角色未绑定或有待核实操作，不能登记报价。")
+            material_policy.require_scan(db, owner, facts["game_day"], facts["templates"], facts["scan"])
+            db.execute("""CREATE TABLE IF NOT EXISTS currency_quote(
+                owner TEXT PRIMARY KEY, scan TEXT NOT NULL, details TEXT NOT NULL)""")
+            if db.execute("SELECT 1 FROM currency_quote WHERE owner=? AND scan=?",
+                          (owner, facts["scan"])).fetchone():
+                raise SafetyViolationError("本次库存已有报价，请重新核对。")
+            db.execute("INSERT OR REPLACE INTO currency_quote VALUES(?,?,?)", (
+                owner, facts["scan"], json.dumps([facts["job"], quote], sort_keys=True),
+            ))
 
     def reward_receipts(self, account: AccountConfig, day: str) -> dict[str, dict]:
         """The same game character can be rebound to a different local profile."""
@@ -273,6 +397,62 @@ class Ledger:
                 }
                 if decoded.get("currency") in ("green", "yellow", "event", "credit"):
                     receipt[key]["currency"] = decoded["currency"]
+                if row["step"] == "material_craft" and key == "facts" and decoded.get("category") in ("chip", "book"):
+                    expected = 2 if decoded["category"] == "chip" else 1
+                    if type(decoded.get("output")) is int and decoded["output"] == expected:
+                        receipt[key].update(category=decoded["category"], output=expected)
+                if row["step"] == "material_craft" and key == "facts" and "padding" in decoded:
+                    from core.automation.workshop import valid_pad
+                    from core.services import workshop_data
+
+                    bill = workshop_data.recipe(row["target"]) or workshop_data.padding_recipe(
+                        row["target"], decoded.get("parts"))
+                    if bill and valid_pad(decoded, bill):
+                        receipt[key].update(padding=decoded["padding"], parts=decoded["parts"])
+                        if "category" in bill:
+                            receipt[key].update(category="building", output=bill["output"])
+                if row["step"] in ("base_collect", "base_drone"):
+                    from core.automation import income_policy
+
+                    if key == "facts" and income_policy._matches(row["step"], row["target"], decoded):
+                        # The validator requires exactly the six public job fields.
+                        receipt[key]["income_job"] = decoded["income_job"]
+                    job = receipt["facts"].get("income_job")
+                    if job and decoded.get("kind") == job["kind"]:
+                        receipt[key]["kind"] = job["kind"]
+                        field = {"produce": "queue", "harvest": "received", "orders": "gold_after"}.get(job["kind"])
+                        if key == "evidence" and field and type(decoded.get(field)) is int:
+                            receipt[key][field] = decoded[field]
+                if row["step"] == "expiring_medicine" and isinstance(decoded.get("need"), dict):
+                    receipt[key]["need"] = {
+                        k: v for k, v in decoded["need"].items()
+                        if (k in ("stage", "source") and isinstance(v, str))
+                        or (k in ("gap", "reserve", "cost") and type(v) is int)
+                    }
+                if row["step"] == growth_special.STEP:
+                    job = decoded.get("job", decoded)
+                    if isinstance(job, dict) and job.get("kind") in growth_special.LABELS:
+                        detail = {"kind": job["kind"], "name": row["target"]}
+                        if decoded.get("action") == "farm":
+                            detail["name"] = job["name"]
+                            receipt[key].update(action="farm", stage=row["target"])
+                            for field in ("gap", "balance"):
+                                if type(decoded.get(field)) is int:
+                                    receipt[key][field] = decoded[field]
+                            receipt[key]["quote"] = {
+                                k: v for k, v in decoded["quote"].items()
+                                if k in ("balance", "pack", "stock", "price") and type(v) is int
+                            }
+                        for field in ("gap", "product_before", "station"):
+                            if type(job.get(field)) is int:
+                                detail[field] = job[field]
+                        for field in ("event", "shop"):
+                            if isinstance(job.get(field), str) and job[field]:
+                                detail[field] = job[field]
+                        if key == "facts":
+                            receipt[key]["job"] = detail
+                        else:
+                            receipt[key].update(detail)
                 if row["step"] == "module_training":
                     if decoded.get("kind") in ("chapter","prerequisite","story","form","restore"):
                         receipt[key]["kind"] = decoded["kind"]
@@ -467,29 +647,66 @@ class Ledger:
                 state = cert_policy.usage(db, identity(account), day[:7])
                 cert_policy.authorize(account.autopilot, state, target, facts)
             if step in daily_policy.DAILY:
-                daily_policy.authorize(
-                    account.autopilot.daily, daily_policy.usage(db, identity(account), day),
-                    day, step, target, facts,
-                )
+                usage = daily_policy.usage(db, identity(account), day)
+                daily_policy.authorize(account.autopilot.daily, usage, day, step, target, facts)
                 p = account.autopilot.daily
+                if step in ("base_collect", "base_drone") and (p.growth_income or "income_job" in facts):
+                    from core.automation import growth_income
+
+                    growth_income.authorize(account, self.data_dir, db, identity(account), day, facts, usage)
+                if step == "base_shift" and (p.growth_staff or p.growth_workshop or "staff" in facts):
+                    from core.automation import growth_staffing
+
+                    growth_staffing.authorize(account, self.data_dir, facts)
+                if step == "expiring_medicine" and p.growth_sanity:
+                    from core.automation import growth_medicine
+
+                    growth_medicine.authorize(account, self.data_dir, db, identity(account), day, facts, usage)
+                if p.growth_auto_train and step in (operator_policy.STEP, module_policy.STEP):
+                    from core.automation import growth_training
+
+                    growth_training.authorize(account, self.data_dir, db, step, facts)
                 if step == operator_policy.STEP:
                     operator_policy.authorize(account, self.data_dir, db, target, facts)
                 if step == module_policy.STEP:
                     module_policy.authorize(account, self.data_dir, db, target, facts)
-                if step == material_policy.CRAFT or (step == material_policy.FARM and p.by_demand()):
+                if step in (material_policy.CRAFT, growth_special.STEP) or (step == material_policy.FARM and p.by_demand()):
                     supply = choices = None
                     if p.uses_training():
                         from core.automation import depot, training_supply
                         try:
-                            supply = training_supply.load(account, self.data_dir)
+                            supply = training_supply.load(account, self.data_dir, db=db)
                             choices = material_policy.catalog(p, account.maa_dir, supply)
                             digest, _, _ = depot.inputs(account, step, choices, supply)
                         except (OSError, ValueError) as exc:
                             raise SafetyViolationError("无法重新核实培养计划。") from exc
                         if digest != facts.get("templates"):
                             raise SafetyViolationError("培养计划、练度或识别资源已变化。")
-                    material_policy.consume(db, identity(account), day, p, target, facts, supply,
-                                            craft=step == material_policy.CRAFT, choices=choices)
+                        if p.growth_sanity:
+                            from core.automation import growth_priority
+
+                            report = growth_priority.authorize(p, db, identity(account), day, step, facts,
+                                                               supply, choices, usage)
+                            if p.growth_workshop and step == material_policy.CRAFT:
+                                from core.automation import workshop_cycle
+
+                                workshop_cycle.authorize(account, supply, report, facts)
+                            if p.growth_penguin and (step == material_policy.FARM or
+                                                     step == growth_special.STEP and facts.get("action") == "farm"):
+                                from core.automation import growth_feedback
+
+                                growth_feedback.bind(db, identity(account), token, step, target, facts, supply, report)
+                    if step == growth_special.STEP:
+                        try:
+                            account.autopilot.check_growth_shop()
+                        except ValueError as exc:
+                            raise SafetyViolationError(str(exc)) from exc
+                        growth_special.consume(db, identity(account), day, p, target, facts, supply,
+                                               choices, usage["special"])
+                    else:
+                        material_policy.consume(db, identity(account), day, p, target, facts, supply,
+                                                craft=step == material_policy.CRAFT, choices=choices,
+                                                spent=usage["special"]["event"])
             event = game_label(account.autopilot.event_name)
             if step in REWARD_TARGETS:
                 if facts.get("game_day") != day:
@@ -520,12 +737,57 @@ class Ledger:
                     json.dumps(facts, ensure_ascii=False),
                 ),
             )
+            if step == "base_shift" and isinstance(facts.get("staff"), dict) and facts["staff"].get("kind") in (
+                "workshop", "workshop_dorm", "workshop_return",
+            ):
+                from core.automation import workshop_journal
+
+                workshop_journal.track(account, self.data_dir, db, token, facts)
+            if step in ("base_collect", "base_shift") and account.autopilot.daily.growth_multi:
+                from core.automation import production_journal
+
+                production_journal.track(account, self.data_dir, db, token, step, facts)
         return token
 
     def close(self, token: str, outcome: str, evidence: dict[str, Any]) -> None:
         if outcome not in ("verified", "manual_applied", "manual_not_applied") or not evidence:
             raise SafetyViolationError("缺少必要的结果核验信息。")
         with self._open(write=True) as db:
+            if outcome == "verified":
+                workshop = db.execute(
+                    """SELECT step,target,facts FROM actions WHERE id=? AND outcome='pending'
+                       AND ((step='material_craft' AND json_type(facts,'$.worker')='object')
+                       OR (step='base_shift' AND json_extract(facts,'$.staff.kind')
+                           IN ('workshop','workshop_dorm','workshop_return')))""",
+                    (token,),
+                ).fetchone()
+                if workshop and not daily_policy.settled(
+                    workshop["step"], workshop["target"], json.loads(workshop["facts"]), evidence,
+                ):
+                    raise SafetyViolationError("加工站回执核对失败，保留待核实记录。")
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='production_edits'").fetchone():
+                    edit = db.execute(
+                        """SELECT step,target,facts FROM actions JOIN production_edits ON id=token
+                           WHERE token=? AND outcome='pending'""", (token,),
+                    ).fetchone()
+                    if edit and not daily_policy.settled(edit["step"], edit["target"], json.loads(edit["facts"]), evidence):
+                        raise SafetyViolationError("配方或班组回执不符，保留待核实记录。")
+                pending = db.execute(
+                    "SELECT target, facts, step, owner, game_day FROM actions "
+                    "WHERE id=? AND step IN (?,?) AND outcome='pending'",
+                    (token, growth_special.STEP, material_policy.FARM),
+                ).fetchone()
+                if pending:
+                    facts = json.loads(pending["facts"])
+                    if pending["step"] == growth_special.STEP and not growth_special.settled(
+                        pending["target"], facts, evidence
+                    ):
+                        raise SafetyViolationError("专项补缺回执与提交不符，保留待核实记录。")
+                    cid = facts.get("activity_id")
+                    if facts.get("action") == "farm":
+                        cid = facts["job"].get("activity", {}).get("id")
+                    if cid:
+                        growth_calendar.recheck_balance(db, pending["owner"], pending["game_day"], cid)
             row = db.execute(
                 """UPDATE actions SET outcome=?, resolved_at=?, evidence=?
                 WHERE id=? AND outcome='pending'""",

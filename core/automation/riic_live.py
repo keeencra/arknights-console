@@ -20,7 +20,9 @@ from core.planners.riic_review import ROOMS
 class BaseSession:
     """Caller holds exclusive_run for the complete sequence, including the return home."""
 
-    def __init__(self, account, data, guard, authorize, observer=None, invalidate=None, *, adapter=None):
+    def __init__(
+        self, account, data, guard, authorize, observer=None, invalidate=None, *, adapter=None
+    ):
         self.account, self.guard = account, guard
         self.authorize, self.observer = authorize, observer
         self.invalidate = invalidate
@@ -208,13 +210,20 @@ class BaseSession:
                         continue
                     row = expected[label]
                     if row["product"]:
+                        labels = {
+                            "Pure Gold": {"贵金属"},
+                            "Battle Record": {"作战记录"},
+                            "LMD": {"龙门商法"},
+                        }
+                        if row["product"] == "F_ASC":
+                            labels["F_ASC"] = {
+                                "芯片",
+                                "双芯片",
+                                "芯片类",
+                                snapshot["_chip_slots"][row["slot"]],
+                            }
                         require(
-                            product
-                            == {
-                                "Pure Gold": "贵金属",
-                                "Battle Record": "作战记录",
-                                "LMD": "龙门商法",
-                            }[row["product"]],
+                            product in labels[row["product"]],
                             f"{label} 产物与布局不一致，请核对。",
                         )
                     im = self.touch(im, 367, y + 29, 0.55, tag=label)

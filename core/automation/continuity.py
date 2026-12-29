@@ -339,6 +339,8 @@ class Batch:
                         {**row, "reason": "保全即将重置" if urgent else "本期报酬未核满，入场复核"},
                     )
                 )
+            elif step == "growth_sanity":
+                candidates.append((-2, {**row, "reason": "先核对本号培养缺口和共用理智额度"}))
             elif step == "annihilation":
                 candidates.append((-1, {**row, "reason": "先核对本周合成玉余量，按剩余委托额度执行"}))
             elif step == "event_clear":
@@ -393,7 +395,8 @@ class Batch:
             elif step in ("activity_shop_redeem", "cert_redeem"):
                 candidates.append((2, {**row, "reason": "仅执行一次已确认的兑换清单"}))
             elif step in DAILY:
-                candidates.append((5, {**row, "reason": f"按本号当日剩余额度{DAILY[step]}，本批只检查一次"}))
+                title = row.get("summary", DAILY[step])
+                candidates.append((5, {**row, "reason": f"按本号当日剩余额度{title}，本批只检查一次"}))
             elif step in REWARD_TARGETS:
                 candidates.append((6, {**row, "reason": "收尾核对本号可领取奖励，每类只检查一次"}))
         return min(candidates, key=lambda c: c[0])[1] if candidates else None

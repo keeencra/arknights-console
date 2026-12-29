@@ -14,16 +14,20 @@ from PIL import Image, ImageStat
 from core.automation import material_policy as policy
 from core.automation import training_supply
 from core.automation.daily_screen import DailyScreen
-from core.automation.ledger import Ledger, game_label
+from core.automation.ledger import Ledger, game_label, identity
 from core.automation.rewards import template_files
-from core.automation.sanity_screen import COST, REGIONS
+from core.automation.sanity_screen import REGIONS, stage_paths
 from core.automation.session import ActionBlocked, LiveSession
 from core.automation.shop_screen import require
 from core.planners.monthly_card import BEIJING_TZ, game_date
-from core.services.items import MATERIAL_IDS
 from core.services.local_files import checked_path
 from core.services.materials import resource
 from core.services.overview import resolve_account_dir
+
+# Only the current order's manifest can request these extra warehouse items.
+BASIC_ITEMS = {"4001", "2001", "2002", "2003", "2004",
+               "3112", "3113", "3114", "3131", "3132", "3133", "3401"}
+QUANTITY = r"(0|[1-9][0-9]{0,8})"
 
 
 def _stamp(value):
@@ -41,7 +45,12 @@ def _stamp(value):
 def view(account, ledger: Ledger, now: datetime, supply=None) -> dict:
     """Historical counts are hints for review, never a ticket to start a battle."""
     p = account.autopilot.daily
-    supply = supply or training_supply.load(account, ledger.data_dir, now)
+    try:
+        supply = supply or training_supply.load(account, ledger.data_dir, now)
+    except training_supply.TrainingInProgress as exc:
+        from core.automation.growth_schedule import paid_report
+
+        return paid_report(account, ledger, now, exc.order)
     choices = policy.catalog(p, account.maa_dir, supply)
     latest = ledger.material_scan(account)
     counts, source, stamp = {}, "暂无读数", None
@@ -58,10 +67,15 @@ def view(account, ledger: Ledger, now: datetime, supply=None) -> dict:
             if exported and (not stamp or stamp < exported):
                 stamp = exported
                 source = "本地仓库导出"
-                counts = {k: raw["data"].get(MATERIAL_IDS[k]) for k in policy.names(p, supply)}
+                counts = {
+                    name: raw["data"].get(key) for name, key in policy.item_ids(p, supply).items()
+                }
     valid = bool(stamp and stamp <= now and game_date(stamp) == game_date(now))
     at = stamp.isoformat() if stamp else None
-    report = policy.analyze(p, choices, counts if valid else {}, supply)
+    observed = ledger.closed_resources(account, game_date(now)) if p.growth_resources else ()
+    spent = ledger.daily_usage(account, game_date(now))["special"]["event"] if p.growth_activity else 0
+    report = policy.analyze(p, choices, counts if valid else {}, supply, now=now, closed=observed, ledger=ledger,
+                            spent=spent, owner=identity(account) if account.autopilot.expected_uid else None)
     return {**report, "source": source, "at": at, "current_day": valid, "choices": choices}
 
 
@@ -85,23 +99,31 @@ def _icon(root, item_id):
     return None
 
 
+def bound(supply):
+    # A time-varying estimate is not part of the inventory authorization.
+    if not supply:
+        return supply
+    dynamic = {"income", "originals", "workshop", "workshop_seat", "workshop_meters"}
+    if "workshop" in supply:
+        dynamic.add("staff")  # Verified again for each single workshop claim.
+    return {k: v for k, v in supply.items() if k not in dynamic}
+
+
 def inputs(account, step, choices, supply=None):
     p = account.autopilot.daily
     paths, regions = [], REGIONS.copy()
     if step == policy.FARM:
-        if not choices:
+        if not choices and not p.growth_activity:
             raise ValueError("没有可确认普通掉落和理智费用的候选关，请检查关卡清单及本号 stages.json。")
-        paths = [COST, "StageNavigation/Episode/StageTheme"]
-        for prefix in sorted({r["stage"].split("-")[0].removeprefix("S").zfill(2) for r in choices}):
-            name = prefix + "@EnterEpisodeNew"
-            paths.append("StageNavigation/Episode/" + name)
-            regions[name] = (0, 0, 1280, 720)
+        paths = stage_paths((r["stage"] for r in choices), regions)
+    elif step == "growth_special" and (p.growth_red_stages or p.growth_event_stages or p.growth_event_runs):
+        paths = stage_paths([*p.growth_red_stages, *(r.stage for r in p.growth_event_stages)], regions)
     digest, templates = template_files(account.maa_dir, paths, regions)
     binding = hashlib.sha256(digest.encode())
-    binding.update(json.dumps([step, p.model_dump(), choices, supply], sort_keys=True).encode())
+    binding.update(json.dumps([step, p.model_dump(), choices, bound(supply)], sort_keys=True).encode())
     icons = {}
-    for name in policy.names(p, supply):
-        icon = _icon(Path(account.maa_dir) / "resource", MATERIAL_IDS[name])
+    for name, key in policy.item_ids(p, supply).items():
+        icon = _icon(Path(account.maa_dir) / "resource", key)
         if icon is not None:
             binding.update(name.encode() + hashlib.sha256(icon.tobytes()).digest())
             icons[name] = icon
@@ -109,12 +131,13 @@ def inputs(account, step, choices, supply=None):
 
 
 class Warehouse(DailyScreen):
-    def tab(self):
+    def tab(self, *, basic=False):
         require(not self.popup() and "物品详情" not in self.text, "仓库存在未处理弹窗。")
         self.back()
-        self.label({"基础物品"}, (700, 0, 985, 96))
+        items = self.label({"基础物品"}, (700, 0, 985, 96))
         self.label({"特别纪念"}, (1070, 0, 1280, 96))
-        return self.label({"养成材料"}, (945, 0, 1150, 96))
+        materials = self.label({"养成材料"}, (945, 0, 1150, 96))
+        return items if basic else materials
 
     def icon_count(self, icon, numbers):
         """Match locally around OCR quantities. Do not borrow a number from the next tile."""
@@ -144,57 +167,108 @@ class Warehouse(DailyScreen):
         body = self.inside((12, 90, 1270, 644))
         numbers = [
             (round(x), round(y), int(m[1])) for text, x, y in body
-            if (m := re.fullmatch(r"[×X]?(0|[1-9][0-9]{0,5})", text))
+            if (m := re.fullmatch(r"[×X]?" + QUANTITY, text))
         ]
         counts, used = {}, set()
         for name in goals:
             matches = []
-            for text, x, y in body:
-                m = re.fullmatch(re.escape(game_label(name)) + r"(?:[×X:](0|[1-9][0-9]{0,5}))?", text)
+            # The LMD balance can be in the header. Require an explicit currency
+            # label there; unlabelled counters may belong to a different currency.
+            money = name == "龙门币"
+            separator = r"[×X:]?" if money else r"[×X:]"
+            label = re.escape(game_label(name))
+            for text, x, y in self.words if money else body:
+                m = re.fullmatch(label + "(?:" + separator + QUANTITY + ")?", text)
                 if not m:
+                    require(not money or not text.startswith(name), "龙门币余额不是精确数字。")
                     continue
                 if m[1]:
                     matches.append((round(x), round(y), int(m[1])))
                 else:
                     adjacent = [r for r in numbers if abs(r[0]-x) <= 48 and 12 <= r[1]-y <= 66]
+                    if money:
+                        adjacent.extend(
+                            (round(a), round(b), int(n[1]))
+                            for t, a, b in self.words
+                            if 0 < a - x <= 175 and abs(y - b) <= 11
+                            and (n := re.fullmatch(QUANTITY, t))
+                        )
                     require(len(adjacent) == 1, f"{name}没有唯一对应的数量。")
                     matches.extend(adjacent)
             if not matches and name in icons:
                 matches = self.icon_count(icons[name], numbers)
             if matches:
                 require(len(matches) == 1 and matches[0][:2] not in used, f"{name}的仓库读数有歧义。")
+                require(policy.valid_count(matches[0][2], name), f"{name}的数量超出识别范围。")
                 used.add(matches[0][:2])
                 counts[name] = matches[0][2]
         return counts
 
 
-def scan(s: LiveSession, templates, icons, choices, supply=None):
+def observe(s: LiveSession, templates, icons, supply=None):
+    """Read inventory and return home. A post-submit observation grants no new action."""
     p = s.account.autopilot.daily
-    goals = policy.names(p, supply)
+    # A failed/aborted observation may never attach a later warehouse visit.
+    receipt = getattr(s, "growth_receipt", None)
+    if receipt:
+        s.growth_receipt = None
+    goals = policy.item_ids(p, supply)
+    basic = {name for name, key in goals.items() if key in BASIC_ITEMS}
     day = game_date()
     home = DailyScreen(s.home(), templates)
     require(not home.popup(), "首页有未关闭的奖励。")
     s.tap(home.frame, *home.label({"仓库"}, (0, 80, 1280, 716)), wait=1.6)
     page = Warehouse(s.capture(), templates)
-    s.tap(page.frame, *page.tab(), wait=1.5)
     counts = {}
-    for i in range(8):
-        page = Warehouse(s.capture(), templates)
-        first = page.read_counts(goals, icons)
-        s.wait(0.4)
-        page = Warehouse(s.capture(), templates)
-        second = page.read_counts(goals, icons)
-        require(first == second, "两次仓库读数不一致，不安排作战。")
-        require(all(counts.get(k, n) == n for k, n in second.items()), "仓库翻页读数冲突。")
-        counts.update(second)
-        if len(counts) == len(goals) or i == 7 or "已到底" in page.text:
-            break
-        s.swipe(page.frame, *page.xy(1120, 450), *page.xy(300, 450), wait=1.4)
+    for is_basic, targets in ((False, goals.keys() - basic), (True, basic)):
+        if targets <= counts.keys():
+            continue
+        s.tap(page.frame, *page.tab(basic=is_basic), wait=1.5)
+        for i in range(8):
+            page = Warehouse(s.capture(), templates)
+            first = page.read_counts(goals, icons)
+            s.wait(0.4)
+            page = Warehouse(s.capture(), templates)
+            second = page.read_counts(goals, icons)
+            require(first == second, "两次仓库读数不一致，不安排作战。")
+            require(all(counts.get(k, n) == n for k, n in second.items()), "仓库读数冲突。")
+            counts.update(second)
+            if targets <= counts.keys() or i == 7 or "已到底" in page.text:
+                break
+            s.swipe(page.frame, *page.xy(1120, 450), *page.xy(300, 450), wait=1.4)
     s.tap(page.frame, *page.back(), wait=1.6)
     s.home()
+    require(s.authorize is not None and game_date() == day, "仓库授权或游戏日已变化。")
+    if p.material_mode == "growth":
+        try:
+            current = training_supply.load(s.account, s.ledger.data_dir)
+        except (OSError, ValueError) as exc:
+            raise ActionBlocked("回仓后无法复核培养总预算，请重新演练。") from exc
+        # A pending claim deliberately hides staffing observations. It must
+        # still settle against the exact original material and training inputs.
+        expected = supply
+        if supply and "staff" in supply and s.pending and "staff" not in current:
+            expected = {k: v for k, v in supply.items() if k != "staff"}
+        require(bound(current) == bound(expected), "培养计划或练度已变化，请重新演练。")
+    if receipt and p.growth_penguin and not s.ledger.attach_growth_drops(s.account, receipt, counts):
+        raise ActionBlocked("战后仓库与本场凭证未能配对，已保留作战实耗，暂停补缺并等待核实。")
+    return counts
+
+
+def scan(s: LiveSession, templates, icons, choices, supply=None):
+    day = game_date()
+    counts = observe(s, templates, icons, supply)
+    return register(s, day, counts, choices, supply)
+
+
+def register(s, day, counts, choices, supply, *, red_wait=None):
     require(not s.pending and s.authorize is not None and game_date() == day, "仓库授权或游戏日已变化。")
-    token = s.ledger.save_material_scan(s.account, day, s.daily_digest, counts, choices)
-    report = policy.analyze(p, choices, counts, supply)
+    p = s.account.autopilot.daily
+    observed = s.ledger.closed_resources(s.account, day) if p.growth_resources else ()
+    spent = s.ledger.daily_usage(s.account, day)["special"]["event"] if p.growth_activity else 0
+    report = policy.analyze(p, choices, counts, supply, closed=observed, ledger=s.ledger, spent=spent,
+                            owner=identity(s.account))
+    token = s.ledger.save_material_scan(s.account, day, s.daily_digest, counts, choices, red_wait=red_wait)
     detail = "、".join(
         f"{r['name']} {r['stock']}/{r['target']}" if r["gap"] is not None else f"{r['name']} 未核实"
         for r in report["rows"]

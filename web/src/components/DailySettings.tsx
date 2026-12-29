@@ -1,10 +1,16 @@
+import { useEffect, useRef, useState } from 'react'
 import type { DailyPolicy, ModuleStageKind } from '../types'
-import { combatSteps, dailySteps } from './useAutopilot'
-import { MaterialSettings, StageChoices } from './MaterialSettings'
+import { combatSteps, dailyStepName, dailySteps } from './useAutopilot'
+import { GrowthSettings, MaterialSettings, StageChoices } from './MaterialSettings'
 import { TrainingSource } from './TrainingPanel'
 import { ModuleSettings } from './ModuleSettings'
 import { ModuleJobSettings, ModuleTacticsSettings, moduleJobError, requiresJobChecks } from './ModuleJobSettings'
 import { moduleStageLabels } from './moduleNavigation'
+import KarmaPadding from './KarmaPadding'
+import {
+  changeMaterialMode, changeMedicine, changeWorkshopOption, clearActivity, disableGrowthIncome, disableGrowthShifts, disableGrowthWorkshop,
+  farmsCurrency, growthError, medicineScope, specialError, workshopOptions, workshopRequirements, workshopScope, workshopVisible,
+} from './growthPolicy'
 
 const stageKinds = Object.keys(moduleStageLabels) as ModuleStageKind[]
 const moduleStageCode = /^(?:S?[0-9]{1,2}|R8|[A-Z]{2}(?:-EX|-HX)?)-[0-9]{1,3}$/
@@ -22,7 +28,8 @@ const limits = {
   annihilation_limit: ['每周委托卡上限', 1, 10],
   expiry_hours: ['临期范围（小时）', 1, 48],
   material_runs: ['刷材料每日场次', 1, 50],
-  craft_limit: ['每日合成件数上限', 1, 50],
+  growth_priority: ['总预算优先级', 1, 4],
+  craft_limit: ['每日加工批次上限', 1, 50],
   craft_lmd_limit: ['每日加工龙门币上限', 0, 20000],
   training_limit: ['每日养成步数上限', 1, 20],
   training_priority: ['执行优先级', 1, 4],
@@ -78,20 +85,22 @@ function invalidLimit(policy: DailyPolicy, key: keyof typeof limits) {
   return !Number.isInteger(n) || n < min || n > max
 }
 
-export function dailyError(policy: DailyPolicy) {
+export function dailyError(policy: DailyPolicy, shopEnabled: boolean) {
   for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
     const [name, min, max] = limits[key]
     if (invalidLimit(policy, key)) return name + '需为 ' + min + ' 至 ' + max + ' 的整数。'
   }
   for (const [enabled, stage, label] of [
     [policy.material_farm && policy.material_mode === 'fixed', policy.material_stage, '刷材料'],
-    [policy.sanity_clear, policy.sanity_stage, '清理智'],
+    [policy.sanity_clear && !policy.growth_sanity, policy.sanity_stage, '清理智'],
   ] as const) {
     if ((enabled || stage) && !/^(?:[A-Z0-9]{1,8}-[0-9]{1,3}|PR-[A-D]-[12])$/.test(stage)) {
       return label + '需指定一个完整的普通关卡编号，例如 1-7、CE-6 或 PR-A-1。'
     }
   }
   const goals = policy.material_goals
+  const budgetError = growthError(policy) || specialError(policy, shopEnabled)
+  if (budgetError) return budgetError
   if (policy.operator_training && !policy.training_actions.length) return '请勾选允许执行的养成项目。'
   if (policy.module_training && !policy.module_actions.length) return '请勾选允许执行的模组项目。'
   if (policy.module_training && policy.module_actions.includes('mission') && !policy.module_routes.length)
@@ -111,16 +120,16 @@ export function dailyError(policy: DailyPolicy) {
   if (policy.module_stage_pool.length > 8 || new Set(policy.module_stage_pool).size !== policy.module_stage_pool.length
     || policy.module_stage_pool.some(s => !/^S?[0-9]{1,2}-[0-9]{1,3}$/.test(s)))
     return '智能选关最多填写 8 个不重复的普通主题曲关卡。'
-  const plan = policy.material_mode === 'training' || policy.material_mode === 'modules'
-  if (policy.material_craft && (!plan || (policy.material_mode === 'modules' && !policy.module_expand)))
+  const growth = policy.material_mode === 'growth'
+  const plan = growth || policy.material_mode === 'training' || policy.material_mode === 'modules'
+  if (growth && !['training', 'modules'].includes(policy.growth_first)) return '请设置总预算同档分配顺序。'
+  if (policy.material_craft && (!plan || (policy.material_mode === 'modules' && !policy.module_expand) || (growth && !policy.growth_expand)))
     return '自动合成需要本号培养计划并展开配方。'
   if (((policy.depot_scan && !plan) || (policy.material_farm && policy.material_mode === 'demand')) && !goals.length)
     return '请先添加目标材料。'
   if (goals.some(g => !g.name || !Number.isInteger(g.target) || g.target < 1 || g.target > 9999))
     return '请选择材料，目标库存为 1 至 9999 的整数。'
   if (new Set(goals.map(g => g.name)).size !== goals.length) return '请合并重复材料的目标。'
-  if (policy.material_stages.length > 40 || policy.material_stages.some(s => !/^S?[0-9]{1,2}-[0-9]{1,3}$/.test(s)))
-    return '候选清单只接受普通主题曲关卡编号，最多 40 关。'
   for (const list of [policy.credit_items, policy.credit_excluded]) {
     if (list.length > 40 || list.some(name => !/^[\u4e00-\u9fffA-Za-z0-9·-]{1,24}$/.test(name))) {
       return '每份清单最多 40 项，请填写完整名称，每项最多 24 字，不含空格或通配符。'
@@ -130,6 +139,10 @@ export function dailyError(policy: DailyPolicy) {
 
 interface Props {
   accountId: string
+  fromBudget?: boolean
+  shopEnabled: boolean
+  readOnly: boolean
+  enrolled: boolean
   policy: DailyPolicy
   materialNames: string[]
   disabled: boolean
@@ -137,13 +150,59 @@ interface Props {
   change: (value: DailyPolicy) => void
 }
 
-export default function DailySettings({ accountId, policy: p, disabled, spending, change, materialNames }: Props) {
+export default function DailySettings({ accountId, policy: p, disabled, spending, change, materialNames, fromBudget, readOnly, enrolled, shopEnabled }: Props) {
   const modules = p.material_mode === 'modules'
+  const growth = p.material_mode === 'growth'
+  const workshopNeeds = workshopRequirements(p)
+  const [notice, setNotice] = useState('')
+  const changeBudget = (next: DailyPolicy) => {
+    const modeChanged = p.material_mode !== next.material_mode && (growth || next.material_mode === 'growth')
+    const trainingChanged = p.growth_auto_train !== next.growth_auto_train
+    const staffCleared = p.growth_staff && !next.growth_staff
+    const workshopCleared = p.growth_workshop && !next.growth_workshop
+    const incomeCleared = p.growth_income && !next.growth_income
+    const specialCleared = p.growth_special && !next.growth_special
+    const activityCleared = p.growth_activity && !next.growth_activity
+    const penguinCleared = p.growth_penguin && !next.growth_penguin
+    const sanityChanged = p.growth_sanity !== next.growth_sanity
+    const removed = p.material_stages.length - next.material_stages.length
+    if (modeChanged || trainingChanged || staffCleared || workshopCleared || incomeCleared || specialCleared || activityCleared || penguinCleared || sanityChanged || removed > 0) setNotice([
+      modeChanged ? '切换总预算模式时已取消备料、养成及具体动作的勾选。'
+        : trainingChanged ? '已重置两类养成授权，请在下方重新勾选需要的养成及具体动作。' : '',
+      specialCleared && '双芯片生产、补币关卡及专项兑换授权和限额已清空。',
+      staffCleared && '已取消培养排班与训练协助。',
+      workshopCleared && '已取消加工站排班、芯片转换、技巧概要合成、九色鹿计数、跨班加工和自动垫刀，待恢复记录仍会保留。' + (next.material_craft ? '普通自动合成仍已勾选。' : ''),
+      (staffCleared || workshopCleared) && (next.base_shift
+        ? (next.growth_workshop ? '加工站排班仍已开启。' : '培养排班与训练协助仍已开启。')
+        : '已取消基建自动换班。若需独立换班，请重新勾选。'),
+      incomeCleared && '已取消基建产出联动、收菜、订单交付和无人机加速，生产上限和赤金保留量已清零。若需独立执行，请重新勾选。',
+      incomeCleared && p.growth_multi && '多站排产的站点与配方授权已清空。待恢复记录仍会保留，请核对原计划。',
+      activityCleared && '自动活动补缺已关闭，活动兑换额度和补币场次已清空。',
+      penguinCleared && '已关闭企鹅物流掉落统计，按原规则选关。',
+      sanityChanged && (next.growth_sanity ? '已改为按培养缺口清理智，原固定关卡已清空。'
+        : '已取消按培养总预算清理智，不会恢复固定关卡。'),
+      sanityChanged && p.expiring_medicine && (next.growth_sanity
+        ? '已勾选的临期药只在培养作战缺理智时使用。' : '已取消培养用药。若需独立使用临期药，请重新勾选。'),
+      removed > 0 && '仅保留普通候选关卡，已移除 ' + removed + ' 项。',
+      removed > 0 && !next.material_stages.length && '清单已清空并取消刷取，请在重新开启时核对选关范围。',
+    ].filter(Boolean).join(''))
+    else if (p.material_mode !== next.material_mode || p.growth_special !== next.growth_special
+      || p.growth_income !== next.growth_income || p.growth_multi !== next.growth_multi || p.growth_workshop !== next.growth_workshop
+      || p.material_craft !== next.material_craft || p.growth_karma_pad !== next.growth_karma_pad || workshopOptions.some(({ key }) => p[key] !== next[key])
+      || p.base_collect !== next.base_collect || p.base_drone !== next.base_drone
+      || p.growth_penguin !== next.growth_penguin || p.base_shift !== next.base_shift || p.growth_staff !== next.growth_staff) setNotice('')
+    change(next)
+  }
+  const combat = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (fromBudget) combat.current?.scrollIntoView({ block: 'start' })
+  }, [fromBudget])
   const tasks = p.module_training && p.module_actions.includes('mission')
   const upgrades = p.module_training && p.module_actions.some(x => x !== 'mission')
   const prts = tasks && p.module_routes.some(r => r.mode !== 'proxy')
   const unlockRole = p.module_training && p.module_unlock_roles.length > 0
   const battles = tasks || unlockRole
+  const playsStages = p.material_farm || p.sanity_clear || battles || farmsCurrency(p)
   const unlockChapters = p.module_unlock_kinds.length > 0
   const cameraVisible = prts && p.module_camera_calibration
   const hiddenCameraLimits = ([
@@ -175,10 +234,24 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
         onChange={e => change({ ...p, [key]: e.target.value.trim().toUpperCase() })} />
     </label>
   const toggles = (steps: ReadonlyArray<typeof dailySteps[number]>) => <div className="form-checks">
-    {steps.map(({ id, name }) => <label className="check-row" key={id}>
-      <input type="checkbox" disabled={disabled} checked={p[id]}
-        onChange={e => change({ ...p, [id]: e.target.checked })} />
-      {name}
+    {steps.map(step => <label className="check-row" key={step.id}>
+      <input type="checkbox" disabled={disabled} checked={p[step.id]}
+        onChange={e => {
+          if (step.id === 'expiring_medicine') {
+            setNotice('')
+            change(changeMedicine(p, e.target.checked))
+          } else if (step.id === 'base_shift') {
+            changeBudget(e.target.checked ? { ...p, base_shift: true } : disableGrowthShifts({ ...p, base_shift: false }))
+          } else if (step.id === 'material_craft') {
+            changeBudget(e.target.checked ? { ...p, material_craft: true } : disableGrowthWorkshop({ ...p, material_craft: false }))
+          } else if (step.id === 'base_collect' || step.id === 'base_drone') {
+            const next = { ...p, [step.id]: e.target.checked }
+            changeBudget(step.id === 'base_collect' && !e.target.checked ? disableGrowthIncome(next) : next)
+          } else if (step.id === 'material_farm' && !e.target.checked && (p.growth_activity || p.growth_penguin)) {
+            changeBudget({ ...clearActivity(p), material_farm: false, growth_penguin: false })
+          } else change({ ...p, [step.id]: e.target.checked })
+        }} />
+      {step.id === 'expiring_medicine' ? dailyStepName(step, p) : step.name}
     </label>)}
   </div>
   return <section className="daily-settings">
@@ -214,55 +287,91 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
     {p.base_collect && <label className="check-row">
       <input type="checkbox" disabled={disabled} checked={p.deliver_orders}
         onChange={e => change({ ...p, deliver_orders: e.target.checked })} />
-      制造站收货后交付龙门商法订单（消耗赤金）
+      {p.growth_income ? '按培养缺口交付龙门商法订单（消耗赤金）' : '制造站收货后交付龙门商法订单（消耗赤金）'}
     </label>}
-    {p.base_shift && <label className="check-row">
+    {p.growth_income && <p className="note-line">收菜、已勾选的交付与加速随培养计划执行。取消基建收菜也会关闭基建产出联动并撤销交付和加速。</p>}
+    {p.base_shift && (!p.growth_workshop || p.growth_staff) && <label className="check-row">
       <input type="checkbox" disabled={disabled} checked={p.full_rotation}
         onChange={e => change({ ...p, full_rotation: e.target.checked })} />
-      全基建轮换（默认仅替换心情低于 5 的干员、补空位和安排休息）
+      {p.growth_staff
+        ? '允许为' + (p.growth_multi ? '所选制造站和贸易站' : '指定制造站') + '调入效率更高的替补（默认仅替换心情低于 5 的干员和补空位）'
+        : '全基建轮换（默认仅替换心情低于 5 的干员、补空位和安排休息）'}
     </label>}
-    {(p.base_shift || (p.base_collect && p.deliver_orders)) && <p className="muted-small">换班和交付需本号森空岛布局及已导入的干员明细。每间换班分别计入本批额度。</p>}
+    {(p.growth_staff || p.growth_workshop) && <p className="note-line">换班已纳入培养总预算，日常不再单独换班。取消基建自动换班也会关闭{[p.growth_staff && '培养排班与训练协助', p.growth_workshop && '加工站排班'].filter(Boolean).join('、')}。</p>}
+    {(p.base_shift || (p.base_collect && p.deliver_orders) || p.growth_income) && <p className="muted-small">基建产出联动、换班和交付需本号森空岛布局及已导入的干员明细。每间换班分别计入本批额度。</p>}
     {p.base_drone && <>
       <div className="form-grid">
-        <label className="field"><span className="label">加速目标</span>
+        {!p.growth_multi && <label className="field"><span className="label">加速目标</span>
           <select className="input" disabled={disabled} value={p.drone_product}
             onChange={e => change({ ...p, drone_product: e.target.value as DailyPolicy['drone_product'] })}>
             {['赤金', '作战记录', '龙门商法'].map(product => <option key={product}>{product}</option>)}
           </select>
-        </label>
+        </label>}
         {number('drone_limit')}{number('drone_reserve')}
       </div>
-      {p.drone_limit > 0 ? <p className="muted-small">每天最多加速一次，不改配方。仅确认能核实且不超出额度和保留量的用量。</p>
-        : <p className="text-warn">无人机上限为 0，加速会被拦截。</p>}
+      {p.drone_limit > 0 ? <p className="muted-small">{p.growth_multi
+        ? '多站排产期间按培养缺口在授权站点间分配无人机。每日上限和保留量由所有站点共用，暂停固定加速目标。'
+        : '每天最多加速一次，不改配方。仅确认能核实且不超出额度和保留量的用量。'}</p>
+        : <p className="text-warn">{p.growth_income ? '请设置每日无人机上限（1 至 200 架），或取消无人机加速。' : '无人机上限为 0，加速会被拦截。'}</p>}
     </>}
     {p.base_clue && <p className="muted-small">收取好友与自产线索。剩余空位能一次填满时快速放入，确认集齐七条后开启交流。不移除、不赠送。</p>}
-    <section className="combat-settings">
+    <section className="combat-settings" ref={combat}>
       <h3>理智与作战</h3>
-      {toggles(combatSteps.filter(s => !['material_craft', 'operator_training', 'module_training'].includes(s.id)))}
-      <p className="muted-small">先查剿灭，再查仓库、临期药、刷材料和加工站，最后执行已开启的清理智。每场、每瓶、每件各占一次提交额度。只合成时可单独选择培养目标。</p>
+      {fromBudget && growth && <p className="note-line" role="status">
+        已带入 {accountId} 的试算参数，尚未保存。草稿仅保留普通候选关卡，请重新勾选所需的备料、生产、兑换、基建产出、培养排班与养成操作。关闭设置可放弃草稿。
+      </p>}
+      {toggles(combatSteps.filter(s => !['material_craft', 'growth_special', 'operator_training', 'module_training'].includes(s.id)
+        && !(s.id === 'sanity_clear' && p.growth_sanity)))}
+      <p className="muted-small">{p.growth_sanity
+        ? '清理智已交给下方的培养总预算。按实际缺口使用理智，达标后保留余量。'
+        : '先查剿灭、仓库和临期药，再处理已勾选的刷取、合成、兑换、生产与养成，最后清理智。'}
+        每场、每瓶、每件或每份各占一次提交额度。</p>
       <div className="form-grid">
-        {(p.annihilation || p.material_farm || p.sanity_clear || battles) && number('sanity_reserve')}
+        {(p.annihilation || playsStages || invalidLimit(p, 'sanity_reserve')) && number('sanity_reserve')}
         {p.annihilation && number('annihilation_limit')}
-        {p.expiring_medicine && number('expiry_hours')}
-        {(p.material_farm || p.sanity_clear || battles) && number('sanity_cost_limit')}
+        {(p.expiring_medicine || invalidLimit(p, 'expiry_hours')) && number('expiry_hours')}
+        {p.growth_sanity && p.expiring_medicine && <label className="field">
+          <span className="label">培养每日用药上限（瓶）</span>
+          <input className="input" type="number" min={1} max={10} disabled={disabled}
+            value={Number.isNaN(p.growth_medicine_limit) ? '' : (p.growth_medicine_limit ?? 1)}
+            onChange={e => change({ ...p, growth_medicine_limit: e.target.valueAsNumber })} />
+        </label>}
+        {(playsStages || invalidLimit(p, 'sanity_cost_limit')) && number('sanity_cost_limit')}
       </div>
       {p.annihilation && <p className="muted-small">周一 04:00 重置。只用终端推荐关卡的全权委托，每次 1 张卡、最多 25 理智。合成玉满即停。</p>}
-      {p.expiring_medicine && <p className="muted-small">每日最多 1 瓶。仅确认预选单瓶、有效期和恢复量均可核实且不会溢出的理智药。禁止使用源石。</p>}
+      {p.expiring_medicine && (p.growth_sanity ? <>
+        <label className="check-row">
+          <input type="checkbox" disabled={disabled} checked={!!p.growth_medicine_fallback}
+            onChange={e => change({ ...p, growth_medicine_fallback: e.target.checked })} />
+          临期药用完后，允许使用其他已核实有效期的限时理智药
+        </label>
+        <p className="muted-small">只为已授权的培养作战补足下一场及保留量。先用最早到期的药，同期限优先选够用且余量少的。逐瓶核对，够用即停，不超过自然上限。</p>
+        <p className="muted-small">永久药、期限或恢复量不明的药均跳过，绝不使用源石。无合适药剂或用完每日额度时，跨天培养会等自然恢复。</p>
+      </> : <p className="muted-small">{medicineScope(p)}有效期和恢复量须能核实，恢复后不得超过自然上限。禁止使用源石。</p>)}
       <div className="form-grid">
         <label className="field"><span className="label">刷材料方式</span>
           <select className="input" value={p.material_mode} disabled={disabled || p.material_craft}
-            onChange={e => change({ ...p, material_mode: e.target.value as DailyPolicy['material_mode'] })}>
+            onChange={e => changeBudget(changeMaterialMode(p, e.target.value as DailyPolicy['material_mode']))}>
             <option value="fixed">指定关卡 · 按场次</option>
             <option value="demand">按需刷取 · 智能选关</option>
             <option value="training">按培养目标 · 干员养成</option>
             <option value="modules">按培养目标 · 模组养成</option>
+            <option value="growth">按培养总预算 · 常规与模组</option>
           </select>
         </label>
         {p.material_farm && p.material_mode === 'fixed' && stage('material_stage', '刷材料关卡')}
         {p.material_farm && number('material_runs')}
       </div>
-      {(p.material_mode === 'training' || modules) && <section className="material-settings training-settings">
-        {modules ? <>
+      {notice && <p className="text-warn" role="status">{notice}</p>}
+      {(p.material_mode === 'training' || modules || growth) && <section className="material-settings training-settings">
+        {growth ? <>
+          <GrowthSettings id={accountId} p={p} change={changeBudget} disabled={disabled}
+            spending={spending} shopEnabled={shopEnabled} />
+          <p className="muted-small">
+            {__LOCAL_EDITION__ ? '本地版仅提供演练。' : readOnly ? '只读安全模式禁止主动操作设备。' : '实机执行需另行确认。'}
+            {!enrolled && '本号尚未加入策略演练。'}保存后到「策略演练与台账」核对本号日常。
+          </p>
+        </> : modules ? <>
           <strong>按模组计划备料</strong>
           <p className="muted-small">沿用下方「模组养成」的优先级与等级上限。只刷普通材料，不刷模组数据块、数据增补条或增补仪。</p>
           <label className="check-row"><input type="checkbox" checked={p.module_expand} disabled={disabled || p.material_craft}
@@ -272,32 +381,62 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
           <p className="muted-small">按 P1 到 P4 分配库存。刷材料与自动合成可独立勾选，都会自动核对仓库。芯片、技巧概要和经验只计入计划，不会自动加工或刷取。</p>
         </>}
         {p.material_farm && <StageChoices p={p} change={change} disabled={disabled} />}
-        {(!modules || p.module_expand) && toggles(combatSteps.filter(s => s.id === 'material_craft'))}
+        {(growth ? p.growth_expand : !modules || p.module_expand) && toggles(combatSteps.filter(s => s.id === 'material_craft'))}
         {p.material_craft && <>
           <div className="form-grid">{number('craft_limit')}{number('craft_lmd_limit')}</div>
-          <p className="muted-small">每次只加工 1 件。保留培养所需龙门币和设置的余额。关闭自动合成后可切换刷材料方式。</p>
-          {(!spending || p.craft_lmd_limit < 100) && <p className="text-warn">加工站需要全局货币支出授权和足够的每日加工额度，当前不会合成。</p>}
+          <p className="muted-small">每次只加工 1 批，普通材料每批 1 件。保留培养所需龙门币和设置的余额。关闭自动合成后可切换刷材料方式。</p>
+          {!__LOCAL_EDITION__ && !spending && <p className="text-warn">加工站需要全局货币支出授权，当前不会合成。</p>}
+          {!__LOCAL_EDITION__ && spending && !p.growth_workshop && p.craft_lmd_limit < 100 && <p className="text-warn">
+            每日加工费上限过低，当前不会合成。
+          </p>}
+          {growth && <section className="growth-sanity">
+            <label className="check-row">
+              <input type="checkbox" checked={!!p.growth_workshop} disabled={disabled || (!!workshopNeeds && !p.growth_workshop)}
+                onChange={e => changeBudget(e.target.checked ? { ...p, growth_workshop: true } : disableGrowthWorkshop(p))} />
+              按培养缺口安排加工干员与宿舍换班
+            </label>
+            {workshopNeeds
+              ? <p className="muted-small">请先勾选{workshopNeeds}。基建自动换班在上方「基建日常」中设置。</p>
+              : <p className="muted-small">比较干员技能、副产品概率与心情消耗。所有配方共用上方的批次和加工费限额。可独立于训练协助开启。</p>}
+            {p.growth_workshop && <>
+              {workshopOptions.map(({ key, label, hint }) => workshopVisible(p, key) && <div key={key}>
+                <label className="check-row">
+                  <input type="checkbox" checked={!!p[key]} disabled={disabled || (!!workshopNeeds && !p[key])}
+                    onChange={e => changeBudget(changeWorkshopOption(p, key, e.target.checked))} />
+                  {label}
+                </label>
+                <p className="muted-small">{hint}</p>
+              </div>)}
+              {p.growth_karma && <KarmaPadding policy={p} disabled={disabled} change={changeBudget} />}
+              <p className="note-line">{workshopScope(p)}关闭跨班加工会取消多宿舍协同恢复。关闭九色鹿计数还会取消跨班加工和自动垫刀。关闭加工站排班会撤销以上授权，保留普通合成和待恢复记录。</p>
+            </>}
+            {p.growth_workshop && p.craft_lmd_limit === 0 && <p className="text-warn">
+              加工费上限为 0，只能使用已核实的零费用配方或免加工费技能。仍须授权货币支出，每批照常计入加工额度。
+            </p>}
+          </section>}
         </>}
       </section>}
-      {!modules && p.material_mode !== 'training' && (p.depot_scan || (p.material_farm && p.material_mode === 'demand')) &&
+      {!growth && !modules && p.material_mode !== 'training' && (p.depot_scan || (p.material_farm && p.material_mode === 'demand')) &&
         <MaterialSettings p={p} names={materialNames} disabled={disabled} change={change} />}
-      {p.sanity_clear && <div className="form-grid">{stage('sanity_stage', '清理智关卡')}{number('sanity_runs')}</div>}
-      {((p.material_farm && p.material_mode === 'fixed') || p.sanity_clear) && <p className="muted-small">指定关卡支持主题曲、资源关及终端上一次作战。只用普通难度单次代理。清理智独立计次，材料达标后仍会执行已开启的清理智任务。</p>}
+      {p.sanity_clear && !p.growth_sanity && <div className="form-grid">{stage('sanity_stage', '清理智关卡')}{number('sanity_runs')}</div>}
+      {((p.material_farm && p.material_mode === 'fixed') || (p.sanity_clear && !p.growth_sanity)) && <p className="muted-small">指定关卡支持主题曲、资源关及终端上一次作战。只用普通难度单次代理。固定关卡清理智独立计次，材料达标后仍会执行。</p>}
     </section>
     <section className="combat-settings operator-settings">
       <h3>干员养成</h3>
       {toggles(combatSteps.filter(s => s.id === 'operator_training'))}
-      <p className="muted-small">独立使用「常规培养」已保存的本号目标。刷图和加工后再培养，最后执行已开启的清理智。关闭后仍可单独备料。</p>
-      {p.operator_training && <div className="material-settings">
-        {p.material_mode !== 'training' && <TrainingSource id={accountId} />}
-        <div className="form-checks">
+      <p className="muted-small">{p.growth_auto_train
+        ? '与模组共用总预算顺序。干员执行优先级和总预算取较小值，仍按下方动作和每日额度执行。'
+        : '独立使用「常规培养」已保存的本号目标。刷图和加工后再培养。关闭后仍可单独备料。'}</p>
+      {(p.operator_training || p.growth_auto_train) && <div className="material-settings">
+        {p.operator_training && p.material_mode !== 'training' && <TrainingSource id={accountId} />}
+        {p.operator_training && <div className="form-checks">
           {([['level', '升级干员'], ['elite', '精英化'], ['skill', '技能升级'], ['mastery', '专精训练与结训']] as const)
             .map(([key, label]) => <label className="check-row" key={key}>
               <input type="checkbox" disabled={disabled} checked={p.training_actions.includes(key)}
                 onChange={e => change({ ...p, training_actions: e.target.checked
                   ? [...p.training_actions, key] : p.training_actions.filter(k => k !== key) })} />{label}
             </label>)}
-        </div>
+        </div>}
         <div className="form-grid">
           <label className="field"><span className="label">执行优先级</span>
             <select className="input" value={p.training_priority} disabled={disabled}
@@ -306,19 +445,22 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
                 <option key={text} value={i + 1}>{text}</option>)}
             </select>
           </label>
-          {number('training_limit')}
-          {number('training_lmd_limit')}
+          {p.operator_training && <>{number('training_limit')}{number('training_lmd_limit')}</>}
         </div>
-        <p className="muted-small">一次升级到目标等级、精英化、技能升一级、开始专精或结训各占一步。沿用培养计划保留的经验和龙门币。训练室占用时不替换干员。</p>
-        {p.training_actions.some(k => k === 'level' || k === 'elite') && (!p.training_lmd_limit || !spending) &&
+        <p className="muted-small">{p.operator_training
+          ? '一次升级到目标等级、精英化、技能升一级、开始专精或结训各占一步。沿用培养计划保留的经验和龙门币。训练室占用时不替换干员。'
+          : '尚未勾选干员养成，此处优先级只限制总预算中的常规备料范围。'}</p>
+        {!__LOCAL_EDITION__ && p.operator_training && p.training_actions.some(k => k === 'level' || k === 'elite') && (!p.training_lmd_limit || !spending) &&
           <p className="text-warn">已选择升级或精英化，需设置养成龙门币额度并允许全局货币支出后才能执行。</p>}
       </div>}
     </section>
     <section className="combat-settings module-settings">
       <h3>模组养成</h3>
       {toggles(combatSteps.filter(s => s.id === 'module_training'))}
-      <p className="muted-small">读取「作战规划 → 模组培养」的本号目标。只想备料时，在「理智与作战」选择按模组目标刷取，保持此处关闭。</p>
-      {(modules || p.module_training) && <div className="material-settings">
+      <p className="muted-small">{p.growth_auto_train
+        ? '与干员共用总预算顺序。模组按实际精二与等级进度核验，未达成前置条件时暂停。'
+        : '读取「作战规划 → 模组培养」的本号目标。只想备料时，在「理智与作战」选择模组或总预算模式，保持此处关闭。'}</p>
+      {(modules || growth || p.module_training) && <div className="material-settings">
         {p.module_training && <div className="form-checks">
           {([['mission', '模组任务作战'], ['unlock', '自动解锁模组'], ['upgrade', '逐级升级']] as const)
             .map(([key,label]) => <label className="check-row" key={key}>
@@ -342,7 +484,7 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
           {upgrades && <>{number('module_limit')}{number('module_lmd_limit')}{number('module_block_reserve')}</>}
         </div>
         {battles && <p className="muted-small">单场最多 {p.sanity_cost_limit} 理智，保留 {p.sanity_reserve} 理智。模组作战与刷材料分开计次。</p>}
-        {upgrades && (!spending || !p.module_lmd_limit) && <p className="text-warn">解锁或升级模组前，需设置模组龙门币额度并开启全局货币支出。</p>}
+        {!__LOCAL_EDITION__ && upgrades && (!spending || !p.module_lmd_limit) && <p className="text-warn">解锁或升级模组前，需设置模组龙门币额度并开启全局货币支出。</p>}
         {p.module_training && (tasks || p.module_switch_form || p.module_push) && <div className="module-source module-navigation">
           <div className="card-head"><strong>{tasks ? '扩展关卡导航' : '职业解锁推图'}</strong><span className="tag">本号共用</span></div>
           {tasks && <>
@@ -458,7 +600,7 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
             {unlockRole && <p className="text-warn">即使模组任务只用已有代理，解锁职业也会使用 PRTS 作业，消耗理智和前置作战场次。恢复职业不会撤销解锁。</p>}
           </>}
         </div>}
-        <ModuleSettings id={accountId} p={p} disabled={disabled} change={change} />
+        {(modules || p.module_training) && <ModuleSettings id={accountId} p={p} disabled={disabled} change={change} />}
         {(prts || unlockRole) && <div className="module-source module-prts">
           <div className="card-head"><strong>PRTS 匹配与编队</strong><span className="tag">本号共用</span></div>
           <div className="form-grid">
@@ -474,7 +616,7 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
           {prts && <label className="check-row"><input type="checkbox" checked={p.module_check_conditions || requiresJobChecks(p)} disabled={disabled || requiresJobChecks(p)}
             onChange={e => change({ ...p, module_check_conditions: e.target.checked })} />手填普通主题曲关卡时也按任务条件筛选 PRTS 作业{requiresJobChecks(p) && '（已随推图或作业策略开启）'}</label>}
           <p className="muted-small">演练按关卡和作业编号查询公开资料，每页最多 30 份。干员档案仅在本机匹配。</p>
-          <p className="text-warn">执行会改写第 {p.module_prts_slot} 编队，请预留该栏位。每天最多自动编队作战 {Math.min(p.module_mission_runs, p.module_prts_runs) || 0} 场，计入模组总场次。不补理智。</p>
+          <p className="text-warn">执行会改写第 {p.module_prts_slot} 编队，请预留该栏位。每天最多自动编队作战 {Math.min(p.module_mission_runs, p.module_prts_runs) || 0} 场，计入模组总场次。{p.growth_sanity && p.growth_auto_train && p.expiring_medicine ? '模组任务与已授权前置作战共用培养用药额度。' : '不补理智。'}</p>
           {prts && <ModuleJobSettings p={p} disabled={disabled} change={change} number={number} />}
           {prts && <ModuleTacticsSettings p={p} disabled={disabled} change={change} number={number} />}
           {prts && p.module_routes.some(r => r.stage === 'AUTO') && <div className="module-source">
@@ -512,6 +654,6 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
         </div>}
       </div>}
     </section>
-    {dailyError(p) && <p className="text-warn">{dailyError(p)}</p>}
+    {dailyError(p, shopEnabled) && <p className="text-warn">{dailyError(p, shopEnabled)}</p>}
   </section>
 }

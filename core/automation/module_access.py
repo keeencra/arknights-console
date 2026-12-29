@@ -100,7 +100,7 @@ def allowed(p, u, target, f):
     )
 
 
-def check(state, p, target, f):
+def check(state, p, target, f, *, planning=False):
     from core.automation import module_policy as policy
 
     kind = f["kind"]
@@ -150,7 +150,7 @@ def check(state, p, target, f):
             and role not in state["unlocked_roles"]
         ):
             return False
-        return _stage(state, p, f, route)
+        return _stage(state, p, f, route, planning=planning)
     if (
         job["current"]
         or not number(i, 1, job["missions"])
@@ -175,10 +175,10 @@ def check(state, p, target, f):
             and nav["title"] not in state["opened"]
             and f.get("stage_id") == nav["id"]
         )
-    return _stage(state, p, f, route)
+    return _stage(state, p, f, route, planning=planning)
 
 
-def _stage(state, p, f, route):
+def _stage(state, p, f, route, *, planning=False):
     from core.automation import module_policy as policy
 
     key = module_jobs.key(route)
@@ -265,8 +265,10 @@ def _stage(state, p, f, route):
         and f.get("sanity") == info["cost"]
         and f.get("method") == "copilot"
         and f.get("difficulty") == "normal"
-        and f.get("previous") == "empty"
-        and f.get("verify_failure") is (True if selected[0].get("complex") else None)
+        # The proxy slot is inspected during formation, after the shortage
+        # check. Only a real battle submission must already have that proof.
+        and (planning or f.get("previous") == "empty")
+        and (planning or f.get("verify_failure") is (True if selected[0].get("complex") else None))
         and f.get("first") is True
         and policy._same(f.get("copilot"), selected[0])
     )

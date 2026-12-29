@@ -192,7 +192,7 @@ def test_rebinding_and_broken_plan_never_overwrite_old_file(client):
 
 def test_demo_preview_is_disconnected_and_cannot_save(tmp_path, monkeypatch):
     reject = Mock(side_effect=AssertionError("demo cannot read real files"))
-    monkeypatch.setattr(modules, "read_account_snapshot", reject)
+    monkeypatch.setattr("core.services.plan_data.read_account_snapshot", reject)
     url = "/api/accounts/demo-doctor/modules"
     with TestClient(create_app(force_demo=True)) as c:
         payload = edit(c, step(), url=url)

@@ -161,6 +161,17 @@ def _first(route, page, f, node, choice, p, submit):
     )
     before, cap = page.sanity()
     cost = page.cost(allow_zero=node["cost"] == 0)
+    if (p.growth_sanity and route.s.growth_binding and cost == node["cost"]
+            and 0 < cost <= p.sanity_cost_limit and before - cost < p.sanity_reserve):
+        from core.automation.growth_rest import recovery
+
+        home(route, page)
+        recovery(route.s, before, cap, cost, source="module_prerequisite", stage=stage, origin={
+            **f, **(route.s.growth_grant or {}), "copilot": choice[0],
+        })
+        pause = Advanced("前置关卡理智不足，未开战。")
+        pause.again = False
+        raise pause
     require(
         cost == node["cost"] and before - cost >= p.sanity_reserve, "前置关卡费用或理智保留量不符。"
     )

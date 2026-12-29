@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from core.automation import copilot, module_jobs, module_policy
 from core.automation.ledger import Ledger
 from core.config import DailyPolicy
+from core.planners.training import item_name
 from core.services import module_conditions, modules
 
 
@@ -261,6 +262,50 @@ def test_amiya_form_ledger_round_trip(tmp_path, monkeypatch, restore):
         assert ("restore" in r) is restore
         assert usage(client)["module_forms"] == 1 + int(restore)
         assert not rot.preview(client)["executable_actions"]
+
+
+@pytest.mark.parametrize("level,progress,reason", [
+    (0, "0/1", "暂无可执行关卡"),
+    (1, "已完成", "信赖不足"),
+])
+def test_growth_blocked_after_switch_restores_once_then_stops(
+    tmp_path, monkeypatch, level, progress, reason,
+):
+    d, cfg = amiya(tmp_path, monkeypatch)
+    mid = "uniequip_002_amiya3"
+    cfg.safety.allow_spend_currency = True
+    cfg.safety.max_actions_per_run = 8
+    p = cfg.accounts[0].autopilot.daily
+    p.material_mode = "growth"
+    p.growth_resources = p.growth_auto_train = True
+    p.module_actions = ["upgrade" if level else "unlock"]
+    p.module_lmd_limit = 150000
+    p.module_routes = []
+    tr.export(cfg, op=op.MASTER | {
+        "level": 60, "id": "char_002_amiya", "name": "阿米娅", "modules": {mid: level},
+    })
+    mod.save(cfg, [mod.GOAL | {"module": mid, "level": level + 1}])
+    costs = modules.catalog()[mid]["costs"][level]
+    stock = [
+        (f"{item_name(key)}×{260000 if key == '4001' else 100}", 150 + i * 240, 300)
+        for i, key in enumerate(costs)
+    ]
+    d.frames = [
+        op.home(), mat.warehouse(), mat.warehouse(*stock, "已到底"),
+        *forms.frames("CASTER", "MEDIC"),
+        *mod.inspect(level, progress, trust=0), op.home(),
+        *forms.frames("MEDIC", "CASTER")[1:],
+    ]
+    with live.client_for(tmp_path, cfg) as client:
+        result = mat.execute(client)
+        row = result["results"][0]
+        assert result["state"] == "partial" and not result["pending"], result["results"]
+        assert reason in row["message"] and "已核实阿米娅原职业" in row["message"]
+        assert row["verified_count"] == 2 and d.taps.count((972, 611)) == 2
+        assert len(d.taps) == len(d.frames) - 1
+        assert list(receipts(cfg)) == ["form", "restore"]
+        u = usage(client)
+        assert u["module_forms"] == 2 and u["module_steps"] == u["module_runs"] == 0
 
 
 @pytest.mark.parametrize("observed", ["MEDIC", "CASTER", "WARRIOR"])

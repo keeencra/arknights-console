@@ -5,7 +5,8 @@ import json
 from datetime import datetime
 
 from core.automation.safety import SafetyViolationError
-from core.planners.training import catalog, item_name
+from core.planners import deadlines
+from core.planners.training import catalog, item_name, level_cost
 
 STEP = "operator_training"
 LABELS = {
@@ -42,6 +43,13 @@ def progress(options, history, synced_at):
             busy = None if (op["mastery"][job["slot"] - 1] or 0) >= job["to"] else job
         if (evidence["elite"], evidence["level"]) > (op["elite"], op["level"]):
             op.update(elite=evidence["elite"], level=evidence["level"])
+            op.pop("_verified_xp", None)
+        if (
+            job["kind"] == "level"
+            and (evidence["elite"], evidence["level"]) == (op["elite"], op["level"])
+            and datetime.fromisoformat(row["resolved_at"]) >= synced_at
+        ):
+            op["_verified_xp"] = evidence["xp"]
         if job["kind"] == "skill":
             op["skill"] = max(op["skill"] or 0, job["to"])
         if job["kind"] in ("mastery", "finish"):
@@ -67,6 +75,7 @@ def _path(goal, op, allowed, can_train):
             "operator": goal.operator,
             "name": op["name"],
             "priority": goal.priority,
+            **deadlines.fields(goal.deadline),
             "kind": kind,
             "elite": elite,
             "level": level,
@@ -82,15 +91,7 @@ def _path(goal, op, allowed, can_train):
         if end > level:
             if "level" not in allowed:
                 break
-            span = slice(level - 1, end - 1)
-            yield job(
-                "level",
-                end,
-                {
-                    "4001": sum(catalog()["lmd"][elite][span]),
-                    "exp": sum(catalog()["experience"][elite][span]),
-                },
-            )
+            yield job("level", end, level_cost(op, elite, level, end))
             level = end
         if elite >= goal.elite or "elite" not in allowed:
             break
@@ -115,8 +116,8 @@ def _queue(plan, options, busy, p):
     """Build only reachable steps. A disabled prerequisite never grants an extra action."""
     allowed = p.training_actions
     jobs = []
-    for goal in sorted(plan.targets, key=lambda g: g.priority):
-        if goal.priority > p.training_priority:
+    for goal in sorted(plan.targets, key=deadlines.key):
+        if goal.priority > p.training_priority or p.growth_auto_train and goal.priority > p.growth_priority:
             continue
         op = options[goal.operator]
         if busy and busy["operator"] == goal.operator:
@@ -125,12 +126,18 @@ def _queue(plan, options, busy, p):
                 and goal.mastery[busy["slot"] - 1] >= busy["to"]
                 and busy["name"] == op["name"]
             ):
-                jobs.insert(0, {**busy, "kind": "finish", "costs": {}, "priority": goal.priority})
+                # A paid mastery may outlive the deadline of its original plan.
+                finish = {**busy, "kind": "finish", "costs": {}, "priority": goal.priority}
+                finish.pop("deadline", None)
+                finish.update(deadlines.fields(goal.deadline))
+                jobs.insert(0, finish)
             continue
 
         jobs.extend(_path(goal, op, allowed, not busy))
         if jobs and jobs[-1]["kind"] == "mastery":
             break
+    if p.growth_auto_train or any("deadline" in job for job in jobs):
+        jobs.sort(key=deadlines.key)
     return jobs
 
 
@@ -184,7 +191,7 @@ def describe(state):
         costs = "、".join(f"{item_name(k)} × {n}" for k, n in job["costs"].items())
         if job["kind"] == "level":
             costs = "整级估算 " + costs + "，以核实的经验进度和结算为准"
-        lines.append(f"P{job['priority']} · {title(job)} · {costs or '仅核对已完成训练'}")
+        lines.append(f"{deadlines.label(job)} · {title(job)} · {costs or '仅核对已完成训练'}")
     return lines
 
 
@@ -297,6 +304,12 @@ def authorize(account, data, db, target, f):
 
 def settled(target, f, e):
     job = f["job"]
+    # Legacy start receipts only recorded in_training. A timer never replaces it.
+    if "training_seconds" in e and not (
+        job["kind"] == "mastery" and type(e["training_seconds"]) is int
+        and 0 < e["training_seconds"] < 100 * 3600
+    ):
+        return False
     return (
         target == title(job)
         and e.get("name") == job["name"]

@@ -145,18 +145,30 @@ def _check_detail(frame: Frame, stage: str) -> None:
         raise ActionBlocked(f"未确认 {stage} 的普通难度。")
 
 
-def _enter_stage(session: LiveSession, stage: str) -> Frame:
+def _enter_stage(session: LiveSession, stage: str, *, event_name: str | None = None, zone: str = "") -> Frame:
+    if zone and (
+        not event_name or not re.fullmatch(r"[\u3400-\u9fffA-Za-z0-9·“”、，！？_\-]{1,48}", zone)
+        or any(word in zone for word in ("确认", "取消", "领取", "兑换", "商店", "购买", "支付", "招募", "寻访"))
+    ):
+        raise ActionBlocked("活动分区名称不明确，未进入关卡。")
     terminal = _terminal(session)
     policy = session.account.autopilot
-    event = _norm(policy.event_name)
+    event = _norm(policy.event_name if event_name is None else event_name)
     event_button = _button(terminal, *event_labels(event))
     session.tap(terminal, *event_button, wait=2.5)
     frame = _capture(session)
+    # A quoted shop replay or direct drop must originate in the named activity.
+    if event_name is not None and not _locate(frame, event_labels(event)):
+        raise ActionBlocked("未在活动主页核实目标活动名称。")
     prefix, num = stage.rsplit("-", 1)
     tier = _tier(stage)
-    custom = policy.event_sections.get(tier)
+    custom = zone or (policy.event_sections.get(tier) if event == _norm(policy.event_name) else None)
     sections = (_norm(custom),) if custom else _SECTIONS[tier]
     for attempt in range(7):
+        if event_name is not None and any(
+            t in frame.text for t in ("确认", "取消", "关卡未开放", "作战已结束", "活动已结束", "未解锁")
+        ):
+            raise ActionBlocked("活动关卡未开放或出现未核实的弹窗。")
         if "开始行动" in frame.text:
             _check_detail(frame, stage)
             return frame
@@ -215,14 +227,17 @@ def _copilot_detail(frame: Frame, stage: str) -> None:
         raise ActionBlocked("当前已勾选代理，请取消后再使用首通作业。")
 
 
+def proxy_button(frame: Frame, stage: str):
+    """Check that auto-deploy is available without changing the selection."""
+    _check_detail(frame, stage)
+    if any(key in frame.text for key in ("未解锁", "无法代理", "无法使用代理", "代理指挥不可用")):
+        raise ActionBlocked(f"{stage} 尚未开放代理，请配置首通作业。")
+    return _button(frame, "代理指挥", lower=0.70, right=0.60)
+
+
 def proxy_ready(session: LiveSession, frame: Frame, stage: str) -> Frame:
     for attempt in range(2):
-        _check_detail(frame, stage)
-        if any(
-            key in frame.text for key in ("未解锁", "无法代理", "无法使用代理", "代理指挥不可用")
-        ):
-            raise ActionBlocked(f"{stage} 尚未开放代理，请配置首通作业。")
-        proxy = _button(frame, "代理指挥", lower=0.70, right=0.60)
+        proxy = proxy_button(frame, stage)
         if _proxy_checked(frame):
             break
         if attempt:

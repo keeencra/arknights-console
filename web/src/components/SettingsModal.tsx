@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { AccountConfigItem, AppConfigPayload } from '../types'
+import type { AccountConfigItem, AppConfigPayload, GrowthDraft } from '../types'
 import { RewardSettings, rewardError } from './RewardSettings'
 import DailySettings, { dailyError } from './DailySettings'
+import { changeMaterialMode, independentShop, multiDefaults, specialDefaults } from './growthPolicy'
 import { RotationAccount, RotationSchedule, rotationError } from './RotationSettings'
 
 interface Props {
   open: boolean
   accountId?: string
+  budgetDraft?: GrowthDraft
   onClose: () => void
   onSaved: () => void
 }
@@ -47,6 +49,16 @@ function defaultPrimaryAccount(): AccountConfigItem {
         annihilation: false, annihilation_limit: 5, expiring_medicine: false, expiry_hours: 48,
         material_farm: false, material_stage: '', material_runs: 1,
         depot_scan: false, material_mode: 'fixed', material_goals: [], material_stages: [],
+        growth_priority: 4, growth_first: 'training', growth_expand: false,
+        growth_resources: false, growth_sanity: false, growth_penguin: false, growth_days: 2,
+        growth_auto_train: false, growth_staff: false, growth_workshop: false,
+        growth_chip_convert: false, growth_book_craft: false, growth_karma: false, growth_karma_shifts: false, growth_dorms: false,
+        growth_karma_pad: false, karma_pad_limit: 0, karma_pad_reserves: {},
+        growth_income: false, growth_production_limit: 0, growth_gold_reserve: 0,
+        ...multiDefaults(),
+        growth_auto_open: false, growth_open_from: '', growth_open_until: '',
+        growth_medicine_limit: 1, growth_medicine_fallback: false,
+        ...specialDefaults(),
         material_craft: false, craft_limit: 1, craft_lmd_limit: 0,
         operator_training: false, training_actions: [], training_priority: 4,
         training_limit: 1, training_lmd_limit: 0,
@@ -137,7 +149,7 @@ function defaultPrimaryAccount(): AccountConfigItem {
   }
 }
 
-export default function SettingsModal({ open, accountId, onClose, onSaved }: Props) {
+export default function SettingsModal({ open, accountId, budgetDraft, onClose, onSaved }: Props) {
   const [cfg, setCfg] = useState<AppConfigPayload | null>(null)
   const [materialNames, setMaterialNames] = useState<string[]>([])
   const [editing, setEditing] = useState('')
@@ -151,6 +163,7 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
       return
     }
     const controller = new AbortController()
+    setCfg(null)
     setEditing(accountId ?? '')
     setEdited(new Set())
     setErr(null)
@@ -160,12 +173,22 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
         return r.json()
       })
       .then((d: { config: AppConfigPayload; material_names: string[] }) => {
+        if (controller.signal.aborted) return
+        if (budgetDraft) {
+          const { accountId: id, ...options } = budgetDraft
+          const target = d.config.accounts.find(a => a.id === id && a.enabled && !a.archived)
+          if (id !== accountId || !target || d.config.demo_mode)
+            throw new Error('当前账号与试算不匹配或不可配置，请关闭设置并刷新看板。')
+          target.autopilot.daily = {
+            ...changeMaterialMode(target.autopilot.daily, 'growth'), ...options,
+          }
+        }
         setMaterialNames(d.material_names)
         setCfg(d.config)
       })
       .catch((e) => { if (!controller.signal.aborted) setErr(String(e)) })
     return () => controller.abort()
-  }, [open, accountId])
+  }, [open, accountId, budgetDraft])
 
   if (!open) return null
   if (!cfg) return (
@@ -208,7 +231,7 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
       return
     }
     for (const a of cfg.accounts) {
-      const problem = dailyError(a.autopilot.daily) || rotationError(cfg.rotation, a) || rewardError(a.autopilot)
+      const problem = dailyError(a.autopilot.daily, independentShop(a.autopilot)) || rotationError(cfg.rotation, a) || rewardError(a.autopilot)
       if (problem) {
         setEditing(a.id)
         setErr(a.name + ' · ' + problem)
@@ -480,6 +503,9 @@ export default function SettingsModal({ open, accountId, onClose, onSaved }: Pro
 
           <RotationAccount account={primary} update={updatePrimary} />
           <DailySettings key={primary.id} policy={primary.autopilot.daily}
+            shopEnabled={independentShop(primary.autopilot)}
+            fromBudget={budgetDraft?.accountId === primary.id}
+            readOnly={cfg.safety.read_only_mode} enrolled={primary.autopilot.enabled}
             accountId={primary.id}
             materialNames={materialNames}
             disabled={!primary.enabled || primary.archived} spending={cfg.safety.allow_spend_currency}

@@ -122,6 +122,7 @@ class LiveSession:
         self._next_idle_check = 0.0
         self._last_frame: Frame | None = None
         self._claim: str | None = None
+        self.growth_receipt: str | None = None
         self._facts: dict[str, Any] = {}
         self._target = ""
         self._day = game_date()
@@ -130,6 +131,11 @@ class LiveSession:
         self.jobs: dict[str, bytes] = {}
         self.reward_digest = ""
         self.daily_digest = ""
+        self.growth_grant = None
+        self.growth_wait = None
+        self.growth_dose = None
+        self.growth_block = ""
+        self.growth_binding = None
         self.finish_requested = lambda: False
         self.base_period = ""
         self.shop_cleared = False
@@ -312,6 +318,9 @@ class LiveSession:
                 if sum(diff.histogram()[40:]) > diff.width * diff.height * 0.01:
                     raise ActionBlocked("提交前识别内容已变化，已取消点击，请核对。")
         self.check()
+        # Device and foreground checks can block until after a timed grant ends.
+        if self.growth_binding and self.authorize:
+            self.authorize()
         self._last_frame = None
 
     def tap(self, frame: Frame, x: int, y: int, wait: float = 1.0) -> None:
@@ -419,7 +428,8 @@ class LiveSession:
                 raise ActionBlocked("活动商店期限、已购记录或今日额度不符。")
         if self.step in daily_policy.DAILY:
             self.guard.assert_can_apply(spends_currency=self.step in ("credit_shop", "material_craft")
-                                        or (self.step in ("operator_training", "module_training") and bool(facts.get("cost"))))
+                                        or (self.step in ("operator_training", "module_training", "growth_special")
+                                            and bool(facts.get("cost"))))
             if not self.authorize or not self.daily_digest or facts.get("templates") != self.daily_digest:
                 raise ActionBlocked("日常模板或执行授权不匹配。")
         elif self.step in REWARD_TARGETS:
@@ -508,6 +518,10 @@ class LiveSession:
             raise ActionBlocked("未知动作，拒绝提交。")
         self.guard.emergency_stop.check()
         self._target, self._facts = target, facts.copy()
+        if self.growth_grant is not None:
+            facts = {**facts, "growth": self.growth_grant}
+            self._facts = facts.copy()
+        self.growth_receipt = None
         self._claim = self.ledger.claim(self.account, self.step, target, facts)
         self.budget.remaining -= 1
         self.guard.record_audit(
@@ -579,6 +593,10 @@ class LiveSession:
             raise ActionBlocked("凭证结算跨游戏日，须核实本次扣款。")
         self.ledger.close(self._claim, "verified", evidence)
         token, self._claim = self._claim, None
+        if self.account.autopilot.daily.growth_penguin and (
+            self.step == "material_farm" or self.step == "growth_special" and facts.get("action") == "farm"
+        ):
+            self.growth_receipt = token
         self.verified_count += 1
         if self.step == "module_training" and facts.get("kind") == "mission":
             self.module_failure = bool(evidence.get("failure"))

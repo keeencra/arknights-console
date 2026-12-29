@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,9 @@ from core.automation import (
     daily_policy,
     depot,
     event_rotation,
+    growth_sanity,
+    growth_special,
+    growth_training,
     material_policy,
     module_policy,
     operator_policy,
@@ -42,7 +46,7 @@ from core.automation.safety import AutopilotSafetyGuard, SafetyViolationError
 from core.automation.session import ActionBlocked, Budget, LiveSession
 from core.automation.startup import Unavailable
 from core.config import AccountConfig, AppConfig, EmulatorType, ServerRegion
-from core.planners.monthly_card import game_date
+from core.planners.monthly_card import BEIJING_TZ, game_date
 
 PREVIEW_TTL = 300
 
@@ -154,32 +158,46 @@ def _build_account_actions(acc: AccountConfig) -> list[dict[str, Any]]:
                 "spends_currency": False,
             }
         )
-    for step, title in daily_policy.DAILY.items():
+    for step in daily_policy.DAILY:
+        if step in ("base_collect", "base_drone") and policy.daily.growth_income:
+            continue
+        if step == "base_shift" and (policy.daily.growth_staff or policy.daily.growth_workshop):
+            continue
+        if policy.daily.growth_sanity and step in growth_sanity.CHILDREN:
+            continue
+        if policy.daily.growth_auto_train and step in (operator_policy.STEP, module_policy.STEP):
+            continue
         if getattr(policy.daily, step):
             combat = step in sanity_policy.COMBAT
-            training = step in (operator_policy.STEP, module_policy.STEP)
-            high_risk = combat or training or step in ("credit_shop", "base_drone", material_policy.CRAFT)
+            linked = step == growth_sanity.STEP
+            combined = step == growth_training.STEP or (linked and policy.daily.growth_auto_train)
+            training = step in (operator_policy.STEP, module_policy.STEP) or combined
+            operators = step == operator_policy.STEP or (combined and policy.daily.operator_training)
+            modules = step == module_policy.STEP or (combined and policy.daily.module_training)
+            special = step == growth_special.STEP or linked
+            high_risk = combat or training or special or step in ("credit_shop", "base_drone", material_policy.CRAFT)
             medium_risk = step in base_policy.BASE or step == "recruit"
-            if step == material_policy.FARM and policy.daily.by_demand():
-                title = "按干员培养目标刷材料" if policy.daily.uses_training() else "仓库识别与按需刷材料"
-                if policy.daily.material_mode == "modules":
-                    title = "按模组培养目标刷材料"
+            title = daily_policy.title(policy.daily, step)
             actions.append({
                 "account_id": acc.id,
                 "account_name": acc.name,
                 "step": step,
                 "summary": title,
                 "risk": "high" if high_risk else "medium" if medium_risk else "low",
-                "uses_resources": combat or training or step in ("base_drone", "base_clue", material_policy.CRAFT)
+                "uses_resources": combat or training or special or step in ("base_drone", "base_clue", material_policy.CRAFT)
                 or (step == "base_collect" and policy.daily.deliver_orders),
                 "spends_currency": step in ("credit_shop", material_policy.CRAFT)
-                or (step == operator_policy.STEP and bool({"level", "elite"}.intersection(policy.daily.training_actions)))
-                or (step == module_policy.STEP and bool(
+                or (linked and policy.daily.material_craft)
+                or (special and bool(policy.daily.growth_red_items or policy.daily.growth_event_items
+                                     or policy.daily.growth_activity and policy.daily.growth_event_limit))
+                or (operators and bool({"level", "elite"}.intersection(policy.daily.training_actions)))
+                or (modules and bool(
                     {"unlock", "upgrade"}.intersection(policy.daily.module_actions)
                     or ("mission" in policy.daily.module_actions and policy.daily.module_unlock_kinds)
                 )),
             })
-    actions.sort(key=lambda row: row["step"] != "annihilation")
+    priority = {growth_sanity.STEP: 0, "annihilation": 1}
+    actions.sort(key=lambda row: priority.get(row["step"], 2))
     for step, target in REWARD_TARGETS.items():
         if step.removeprefix("claim_") in policy.reward_claims:
             actions.append({
@@ -271,7 +289,7 @@ def _prepare(
     reward_account_id: str | None = None,
     daily_account_id: str | None = None,
     rotation_mode: rotation.Mode | None = None,
-    *, match_modules: bool = False,
+    *, match_modules: bool = False, growth_account_id: str | None = None, growth_basis=None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, bytes]]]:
     ledger = Ledger(data_dir)
     pending = ledger.pending()
@@ -296,6 +314,17 @@ def _prepare(
     jobs: dict[str, dict[str, bytes]] = {}
     day = game_date()
     now = rotation.utc_now()
+    growth = None
+    if growth_account_id is not None:
+        selected = next((a for a in accounts if a.id == growth_account_id), None)
+        if (
+            not selected or not selected.autopilot.daily.growth_sanity or batch or rotation_mode
+            or daily_account_id is not None or reward_account_id is not None
+        ):
+            raise ValueError("跨天培养只允许本号的理智联动计划，不能合并其他任务。")
+        scope = growth_account_id
+        days = selected.autopilot.daily.growth_days
+        growth = {"account_id": scope, "days": days, "until": (now + timedelta(days=days)).isoformat()}
     queue = rotation.describe(config, rotation_mode, now) if rotation_mode else None
     for account in (rotation.members(config) if rotation_mode else accounts):
         if scope is not None and account.id != scope:
@@ -304,7 +333,9 @@ def _prepare(
         serial = account.emulator.adb_endpoint or ""
         extras = extra_actions(account, batch) if batch else []
         regular = [] if batch and batch.strategy == "inspect" else _build_account_actions(account)
-        if reward_account_id is not None:
+        if growth:
+            regular = [r for r in regular if r["step"] == growth_sanity.STEP]
+        elif reward_account_id is not None:
             regular = [row for row in regular if row["step"] in REWARD_TARGETS]
         elif daily_account_id is not None or rotation_mode:
             rotation_tasks = [r for r in regular if r["step"] == cert_policy.STEP
@@ -400,6 +431,34 @@ def _prepare(
                     row["targets"].extend(operator_policy.describe(state))
                     if row["spends_currency"] and not policy.daily.training_lmd_limit:
                         raise ValueError("已勾选升级或精英化，请先设置养成龙门币上限。")
+                if policy.daily.material_mode == "growth" and (
+                    step in (growth_training.STEP, growth_sanity.STEP) or material_policy.enabled(policy.daily, step)
+                ):
+                    from core.services.plan_data import ensure_unique_source
+
+                    ensure_unique_source(account, config.accounts, data_dir)
+                if step == growth_sanity.STEP:
+                    if pending or config.demo_mode:
+                        raise ValueError("有待核实的操作或处于演示模式，停止培养。")
+                    if growth:
+                        recovery = ("缺理智先按授权用药，无可用药等自然恢复" if policy.daily.expiring_medicine
+                                    else "缺理智等自然恢复")
+                        row["targets"].insert(0, f"仅本号，立即开始，最长 {growth['days']} 天。{recovery}，日限额到 04:00 重算。")
+                    try:
+                        growth_sanity.preview(account, ledger, now, row, match_modules, growth_basis)
+                    except training_supply.NoMaterials:
+                        code = "already_claimed"
+                        raise
+                if step == growth_training.STEP:
+                    if pending:
+                        raise ValueError("有尚未核实的提交。请先核对游戏内结果。")
+                    if config.demo_mode:
+                        raise ValueError("演示模式不可操作游戏。")
+                    try:
+                        growth_training.preview(account, ledger, now, row, match_modules)
+                    except training_supply.NoMaterials:
+                        code = "already_claimed"
+                        raise
                 if material_policy.enabled(policy.daily, step):
                     try:
                         supply = training_supply.load(account, data_dir, now)
@@ -407,6 +466,9 @@ def _prepare(
                         code = "already_claimed"
                         raise
                     row["materials"] = depot.view(account, ledger, now, supply)
+                    if step == growth_special.STEP and not growth_special.relevant(supply):
+                        code = "already_claimed"
+                        raise ValueError("当前目标不需要已授权的双芯片或兑换商品。")
                     if step == material_policy.CRAFT and not supply["expand"]:
                         raise ValueError("请先在常规培养中勾选「展开已知缺口的合成配方」并保存。")
                     if step == material_policy.FARM and supply and not row["materials"]["choices"]:
@@ -464,7 +526,7 @@ def _prepare(
                         raise ValueError("本班所有排班房间均已换班，跳过。")
                     if total:
                         targets.append(f"按本号 {total} 间房的布局逐间复核")
-                elif step in (operator_policy.STEP, module_policy.STEP):
+                elif step in (operator_policy.STEP, module_policy.STEP, growth_training.STEP, growth_sanity.STEP):
                     targets = row["targets"]
                 elif material_policy.enabled(policy.daily, step):
                     targets = row["targets"]
@@ -508,6 +570,7 @@ def _prepare(
         planned = checkpoints.preview(ledger, config, planned, queue)
     return {
         "mode": "dry-run",
+        **({"growth": growth} if growth else {}),
         "rotation": queue,
         "reward_account_id": reward_account_id,
         "daily_account_id": daily_account_id,
@@ -530,9 +593,10 @@ def build_autopilot_plan(
     reward_account_id: str | None = None,
     daily_account_id: str | None = None,
     rotation_mode: rotation.Mode | None = None,
+    growth_account_id: str | None = None,
 ) -> dict[str, Any]:
     plan, _ = _prepare(config, data_dir, batch, reward_account_id, daily_account_id, rotation_mode,
-                       match_modules=rotation_mode != "resume")
+                       match_modules=rotation_mode != "resume", growth_account_id=growth_account_id)
     report_path = data_dir / "reports" / "autopilot_last_plan.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     # A saved report must never be usable to confirm a running instance's preview.
@@ -543,7 +607,28 @@ def build_autopilot_plan(
     return plan
 
 
+def _confirmation_actions(plan):
+    """Compare the entire forecast except its copy of this preview's generation time."""
+    actions = []
+    for row in plan["actions"]:
+        materials = row.get("materials")
+        if isinstance(materials, dict) and materials.get("schedule"):
+            schedule = materials["schedule"].copy()
+            generated = datetime.fromisoformat(plan["generated_at"]).astimezone(BEIJING_TZ)
+            if schedule.pop("as_of", None) != generated.isoformat():
+                raise RuntimeError("培养倒排时间与演练时间不符，请重新演练。")
+            row = row | {"materials": materials | {"schedule": schedule}}
+        actions.append(row)
+    return actions
+
+
 def _executor(step: str) -> Callable[[LiveSession], str]:
+    if step == growth_sanity.STEP:
+        return growth_sanity.execute
+    if step == growth_special.STEP:
+        return growth_special.execute
+    if step == growth_training.STEP:
+        return growth_training.execute
     if step == module_policy.STEP:
         from core.automation.module_daily import execute
         return execute
@@ -602,6 +687,7 @@ class AutopilotManager:
         self._last_run_at: str | None = None
         self._worker: threading.Thread | None = None
         self._batch: dict | None = None
+        self._growth_wait: dict | None = None
         self._finish = threading.Event()
 
     def finish_batch(self) -> None:
@@ -637,13 +723,15 @@ class AutopilotManager:
         reward_account_id: str | None = None,
         daily_account_id: str | None = None,
         rotation_mode: rotation.Mode | None = None,
+        growth_account_id: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if self._state == "running":
                 raise RuntimeError("执行尚未结束。")
             self.invalidate()
             snapshot = config.model_copy(deep=True)
-            plan = build_autopilot_plan(snapshot, data_dir, batch, reward_account_id, daily_account_id, rotation_mode)
+            plan = build_autopilot_plan(snapshot, data_dir, batch, reward_account_id, daily_account_id,
+                                        rotation_mode, growth_account_id)
             guard.record_audit(
                 "autopilot_dry_run",
                 mode="dry-run",
@@ -672,6 +760,7 @@ class AutopilotManager:
         confirm_spend: bool,
         confirm_batch: bool,
         confirm_rotation: bool = False,
+        confirm_growth: bool = False,
     ):
         guard.assert_can_apply()
         if config.demo_mode:
@@ -702,6 +791,8 @@ class AutopilotManager:
         if batch and not confirm_batch:
             raise SafetyViolationError("连续执行须单独确认轮数、时限、调整策略和共享额度。")
         queue = plan.get("rotation")
+        if plan.get("growth") and not confirm_growth:
+            raise SafetyViolationError("请单独确认本号跨天培养的范围、截止时间及每日额度。")
         if queue:
             if not confirm_rotation:
                 raise SafetyViolationError("请单独确认轮换顺序、启动权限、定时范围和重试次数。")
@@ -718,11 +809,13 @@ class AutopilotManager:
             )
             and not confirm_spend
         ):
-            raise SafetyViolationError("本次涉及理智、理智药、委托卡、代币、凭证、代理卡、招聘许可、信用、龙门币、作战记录、养成材料、模组数据块、数据增补条与增补仪、合成原料、赤金、无人机或线索，请单独确认消耗。")
+            raise SafetyViolationError("本次涉及理智、理智药、委托卡、代币、采购凭证等凭证、代理卡、招聘许可、信用、龙门币、作战记录、养成材料、芯片组、芯片助剂、模组数据块、数据增补条与增补仪、合成原料、赤金、无人机或线索，请单独确认消耗。")
         self.invalidate()
         fresh, jobs = _prepare(config, data_dir, batch, plan["reward_account_id"], plan["daily_account_id"],
-                               queue["mode"] if queue else None)
-        if (fresh["actions"] != plan["actions"] or plan["game_date"] != fresh["game_date"]
+                               queue["mode"] if queue else None,
+                               growth_account_id=plan.get("growth", {}).get("account_id"))
+        if (_confirmation_actions(fresh) != _confirmation_actions(plan)
+                or plan["game_date"] != fresh["game_date"]
                 or queue and queue["mode"] == "resume" and fresh["rotation"] != queue):
             raise RuntimeError("作业、关卡进度、游戏日期或待核实记录已变化，请重新演练。")
         return plan, jobs
@@ -738,6 +831,7 @@ class AutopilotManager:
         confirm_spend: bool = False,
         confirm_batch: bool = False,
         confirm_rotation: bool = False,
+        confirm_growth: bool = False,
         arm: Callable | None = None,
         valid: Callable[[], bool] | None = None,
         release: Callable[[], None],
@@ -747,7 +841,7 @@ class AutopilotManager:
                 raise RuntimeError("正在执行，不能重复提交。")
             try:
                 plan, jobs = self._confirm(config, data_dir, guard, plan_id, confirm, confirm_spend,
-                                           confirm_batch, confirm_rotation)
+                                           confirm_batch, confirm_rotation, confirm_growth)
             except (SafetyViolationError, RuntimeError) as exc:
                 self._last_error = str(exc)
                 self._state = "not_executed"
@@ -759,15 +853,41 @@ class AutopilotManager:
                     detail={"reason": str(exc), "executed": 0},
                 )
                 raise
-            if plan.get("rotation") and plan["rotation"]["mode"] == "timed":
+            if plan.get("growth") or plan.get("rotation") and plan["rotation"]["mode"] == "timed":
                 if not arm or not valid or not valid():
                     raise RuntimeError("尚未保存计划或配置已变化。")
                 arm(config.model_copy(deep=True), plan, valid)
-                self._log("info", "已确认定时轮换，等待首个北京时间时点。")
+                self._log("info", "已确认本号跨天培养，准备复核库存。" if plan.get("growth")
+                          else "已确认定时轮换，等待首个北京时间时点。")
                 release()
                 return "armed"
             self._start(config, data_dir, guard, plan, jobs, release, valid)
             return "running"
+
+    def start_growth_due(self, config, data_dir, guard, approved, release, valid):
+        with self._lock:
+            scope = approved["growth"]
+            previous, = approved["actions"]
+            guard.assert_can_apply(spends_currency=previous["spends_currency"])
+            if not valid() or config.demo_mode or self._state == "running":
+                raise RuntimeError("跨天培养授权或运行状态已变化。")
+            basis = previous["growth_binding"]
+            with training_supply.confirmed_box(basis["box"], scope["until"]):
+                plan, jobs = _prepare(config, data_dir, growth_account_id=scope["account_id"],
+                                      growth_basis=basis)
+            if not valid():
+                raise RuntimeError("重算期间跨天培养授权已失效。")
+            current, = plan["actions"]
+            if current.get("blocked_code") != "already_claimed" and (
+                current.get("blocked_reason") or any(previous.get(k) != current.get(k) for k in (
+                    "step", "account_id", "expected_uid", "endpoint", "daily_digest",
+                    "growth_binding", "uses_resources", "spends_currency",
+                ))
+            ):
+                raise RuntimeError("跨天培养目标、资源或账号绑定已变化，请重新演练。")
+            plan["growth"] = scope
+            self.invalidate()
+            self._start(config, data_dir, guard, plan, jobs, release, valid)
 
     def start_due(self, config, data_dir, guard, approved, slot, release, valid):
         with self._lock:
@@ -784,6 +904,7 @@ class AutopilotManager:
     def _start(self, config, data_dir, guard, plan, jobs, release, valid):
         self._results = []
         self._batch = None
+        self._growth_wait = None
         self._finish.clear()
         self._last_error = None
         self._last_run_at = datetime.now(UTC).isoformat()
@@ -862,7 +983,11 @@ class AutopilotManager:
                               guard, valid, self._publish, lambda msg: self._log("info", msg), self._finish)
                 batch.report(budget)
             eligible = {a["account_id"] for a in plan["actions"] if not a.get("blocked_reason")}
-            with exclusive_run([accounts[k] for k in eligible], data_dir):
+            growth = plan.get("growth")
+            grant = training_supply.confirmed_box(
+                plan["actions"][0]["growth_binding"]["box"], growth["until"],
+            ) if growth and eligible else nullcontext()
+            with grant, exclusive_run([accounts[k] for k in eligible], data_dir):
                 if ledger.pending():
                     raise ActionBlocked("上次提交尚未核实，请先核对。")
                 if plan.get("slot"):
@@ -897,6 +1022,8 @@ class AutopilotManager:
                     session = None
                     try:
                         guard.assert_can_apply(spends_currency=row["spends_currency"])
+                        if growth:
+                            check_daily()
                         if game_date() != plan["game_date"]:
                             raise ActionBlocked("已进入新的游戏日，请重新演练。")
                         if step == "claim_event" and not reward_policy.active(
@@ -948,6 +1075,8 @@ class AutopilotManager:
                                     self.monitor.step()
                         session = sessions[key]
                         session.step = step
+                        session.growth_binding = row.get("growth_binding")
+                        session.growth_until = growth["until"] if growth else None
                         session.verified_count = 0
                         with self._lock:
                             self._active_session = session
@@ -974,6 +1103,16 @@ class AutopilotManager:
                                    if plan.get("rotation") else executor(session))
                         if session.pending:
                             raise ActionBlocked("动作已提交，未取得可核实结果。")
+                        if step == growth_sanity.STEP and session.growth_wait:
+                            wait = session.growth_wait
+                            if growth and datetime.fromisoformat(wait["next_at"]) < datetime.fromisoformat(growth["until"]):
+                                self._growth_wait = wait
+                                message += f"下次核对 {wait['next_at']}。"
+                            elif growth and wait.get("watch"):
+                                self._growth_wait = wait
+                                message += "已知开放时间超出授权期，期间仅留意新的全开放公告。"
+                            else:
+                                message += "本轮结束，未安排后续唤醒。"
                         if session.shop_cleared and step == event_rotation.SHOP and session.rotation_event:
                             ledger.mark_sold_out(session.account)
                             message += (" 下轮恢复常规刷图。" if session.account.autopilot.post_shop_clear_action
@@ -989,7 +1128,7 @@ class AutopilotManager:
                         observed = (step in ("event_scan", "sss_scan") or step in REWARD_TARGETS
                                     or step in daily_policy.DAILY or bool(session.rotation_event or session.cert_month))
                         outcome = "verified" if count else ("observed" if observed else "skipped")
-                        if step == module_policy.STEP and session.module_failure:
+                        if step in (module_policy.STEP, growth_training.STEP, growth_sanity.STEP) and session.module_failure:
                             outcome = "partial"
                         if step == "event_clear" and 0 < count < len(session.stages):
                             outcome = "partial"
@@ -1136,6 +1275,7 @@ class AutopilotManager:
                     bool(self._active_session and self._active_session.pending),
                 ),
                 "batch": self._batch,
+                "growth_wait": self._growth_wait,
                 "results": self._results.copy(),
                 "pending": pending,
             }

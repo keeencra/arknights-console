@@ -4,13 +4,42 @@ from __future__ import annotations
 
 import re
 
-from core.automation import battles, depot, material_policy, sanity_policy
-from core.automation.sanity_screen import RESOURCE, SANITY, CombatScreen, inputs, verify_detail
+from core.automation import (
+    activity_policy,
+    battles,
+    depot,
+    growth_calendar,
+    material_policy,
+    sanity_policy,
+)
+from core.automation.sanity_screen import (
+    RESOURCE,
+    SANITY,
+    CombatScreen,
+    StageClosed,
+    check_resource_closure,
+    inputs,
+    verify_detail,
+)
 from core.automation.session import ActionBlocked, LiveSession
 from core.automation.shop_screen import require
 from core.planners.monthly_card import game_date
+from core.services.game_progress import recognize
 
 TERMINAL = ("常态事务", "主题曲", "资源收集", "活动已开放")
+
+
+def _activity_replay(page, stage):
+    first = recognize(page.frame.lines, detail=stage).get("first", {}).get(stage)
+    require(
+        first in ("claimed", "cleared")
+        and "首次掉落" not in page.text.replace("首次掉落已领取", "")
+        and not any(t in page.text for t in (
+            "未通关", "未开放", "未解锁", "已关闭", "开放时间已过", "活动已结束", "首通奖励未领取",
+        )),
+        "未核实活动普通关已通关且仍开放，停止刷取。"
+    )
+    battles.proxy_button(page.frame, stage)
 
 
 class StageRoute:
@@ -39,8 +68,9 @@ class StageRoute:
         elif prefix in RESOURCE:
             page = self.tap(page, page.control("StageResource"))
             title = RESOURCE[prefix]
-            if not any(t == title for t, _, _ in page.words) and prefix.startswith("PR-"):
+            if not any(t.startswith(title) for t, _, _ in page.words) and prefix.startswith("PR-"):
                 page = self.tap(page, page.label({"芯片搜索"}, (0, 0, 1280, 720)))
+            check_resource_closure(page, stage)
             page = self.tap(page, page.label({title}, (0, 55, 1280, 680)))
         elif "StageTheme" in self.templates:
             page = self.tap(page, page.control("StageTheme"))
@@ -66,6 +96,7 @@ class StageRoute:
             if "开始行动" in page.text:
                 verify_detail(page, stage)
                 return page
+            check_resource_closure(page, stage)
             require(
                 not any(w in page.text for w in ("未开放", "未解锁", "活动已结束")),
                 "关卡未开放或未解锁。",
@@ -86,9 +117,11 @@ class StageRoute:
             page = self.read()
         raise ActionBlocked(f"未在同一分区找到 {stage}，不改刷其他关卡。")
 
-    def proxy(self, page, stage, before, capacity, cost):
+    def proxy(self, page, stage, before, capacity, cost, *, activity=False):
         ready = CombatScreen(battles.proxy_ready(self.s, page.frame, stage), self.templates)
         verify_detail(ready, stage)
+        if activity and ready.frame is not page.frame:
+            _activity_replay(ready, stage)
         ready.single((925, 555, 1065, 640), r"[×X*]?1次?", "单次代理倍率")
         require(ready.sanity() == (before, capacity) and ready.cost(allow_zero=cost == 0) == cost,
                 "勾选代理后理智或费用变化。")
@@ -138,21 +171,60 @@ class Combat(StageRoute):
         )
 
     def farm(self, stage, *, choice=None, token=None):
-        page = self.enter(stage)
+        activity = isinstance(choice, dict) and "activity_id" in choice
+        link = {}
+        if activity:
+            require(
+                self.demand and choice.get("stage") == stage and token
+                and activity_policy.stage_id(self.p, stage, choice["activity_id"]),
+                "未核实本号的限时活动补缺授权或仓库记录。",
+            )
+            zone = activity_policy.check_stage(self.s, choice)
+            frame = battles._enter_stage(self.s, stage, event_name=choice["event"], zone=zone)
+            page = CombatScreen(frame, self.templates)
+            link = {"activity_id": choice["activity_id"]}
+        else:
+            if self.demand:
+                require(
+                    choice in self.choices and choice["stage"] == stage
+                    and material_policy.allowed_stage(self.p, stage),
+                    "关卡不在本号已核实的补缺清单内。",
+                )
+                require(growth_calendar.stage_open(self.s, stage), "关卡开放时间发生变化，暂停开战。")
+            page = self.enter(stage)
         reason = "达到次数或本批额度"
         while self.ready():
             verify_detail(page, stage)
+            if activity:
+                _activity_replay(page, stage)
             before, capacity = page.sanity()
             cost = page.cost()
             if choice:
                 require(cost == choice["cost"], "实际理智费用与材料关预设不一致，未开战。")
+                if getattr(self.s, "growth_timed", False):
+                    from core.automation import growth_schedule
+
+                    self.s.ledger.observe_growth_energy(self.s.account, before, capacity)
+                    if growth_schedule.check_detail(self.s, self.supply, self.choices, token, stage):
+                        return self.s.growth_wait["reason"] + "。"
             require(cost <= self.p.sanity_cost_limit, "关卡理智消耗超过单次上限。")
             if not sanity_policy.affordable(self.p, self.step, before, cost):
+                if self.p.growth_sanity and self.demand:
+                    from core.automation.growth_rest import recovery
+
+                    if activity:
+                        require(activity_policy.check_stage(self.s, choice) == zone, "活动分区已变化，暂停用药。")
+                    elif self.p.expiring_medicine:
+                        battles.proxy_button(page.frame, stage)
+                    recovery(self.s, before, capacity, cost, source=self.step, stage=stage,
+                             origin={"scan": token, "templates": self.digest, **link})
                 reason = f"当前 {before} 理智，保留 {self.p.sanity_reserve} 后不足 {cost}"
                 break
-            team, go = self.proxy(page, stage, before, capacity, cost)
+            team, go = self.proxy(page, stage, before, capacity, cost, activity=activity)
+            if activity:
+                require(activity_policy.check_stage(self.s, choice) == zone, "活动分区已变化，暂停开战。")
             self.begin(stage, before, cost=cost, method="auto_deploy", difficulty="normal",
-                       **({"scan": token} if choice else {}))
+                       **({"scan": token, **link} if choice else {}))
             page, after = self.result(team, go, stage, capacity, cost)
             self.s.verified(
                 {"stage": stage, "stars": 3, "difficulty": "normal", "after": after, "quantity": 1}
@@ -171,7 +243,11 @@ class Combat(StageRoute):
                     message += "本轮已停止或达到场次上限。"
                 return f"按需刷取核实 {self.s.verified_count} 场。{message}"
             verified = self.s.verified_count
-            result = self.farm(choice["stage"], choice=choice, token=token)
+            try:
+                result = self.farm(choice["stage"], choice=choice, token=token)
+            except StageClosed as exc:
+                growth_calendar.observe(self.s, self.day, exc)
+                continue
             if self.s.verified_count == verified:
                 self.s.home()
                 return f"{message}{result}"

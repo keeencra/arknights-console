@@ -1,21 +1,31 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { AppConfigPayload, AutopilotAction, AutopilotPlan, DailyPolicy, PendingAction } from '../types'
 import { formatTime } from './DataSource'
 import { dailySteps, hasCertRotation, rewards, stepLabel } from './useAutopilot'
 import { strategies } from './BatchControls'
 import { hasEventRotation } from './EventRotationSettings'
 import { ACTIVITY_SHOP_OPTIONS, GREEN_CERT_OPTIONS, MODULE_DEPLOY, MODULE_SKILL_TIMING } from './policyOptions'
-import { MaterialGaps } from './MaterialSettings'
+import { activityScope, activityShop, farmsCurrency, growthError, incomeScope, independentShop, medicineScope, openingError, openingWindow, redPrices, specialError, workshopAllowed, workshopRelayAllowed, workshopScope } from './growthPolicy'
+
+const MaterialGaps = lazy(() => import('./MaterialGaps'))
 
 interface ReviewProps {
   plan: AutopilotPlan
   config: AppConfigPayload
   blocked: string | null
-  onRun: (id: string, spend: boolean) => void
+  onRun: (id: string, spend: boolean, growthConfirmed: boolean) => void
 }
 
 function allowed(action: AutopilotAction) {
   return action.supported && !action.blocked_reason
+}
+
+function sameSelection<T>(selected: T[] = [], preview: T[]) {
+  return selected.length === preview.length && selected.every(value => preview.includes(value))
+}
+
+function dailyAction(step: string) {
+  return step === 'growth_auto_train' || step === 'growth_sanity' || dailySteps.some(d => d.id === step) || step.startsWith('claim_')
 }
 
 function describeTargets(action: AutopilotAction) {
@@ -70,12 +80,31 @@ function TrainingTarget({ text }: { text: string }) {
   })}</li>
 }
 
+function GrowthTargets({ action }: { action: AutopilotAction }) {
+  const { targets, growth_order: order } = action
+  const details = (lines: string[]) => <ul>{lines.map((text, i) => <TrainingTarget key={i} text={text} />)}</ul>
+  if (!order || !Number.isInteger(order.start) || !Number.isInteger(order.count) ||
+      order.start < 0 || order.count < 1 || order.start + order.count > targets.length)
+    return <div className="operator-review">{details(targets)}</div>
+  const end = order.start + order.count
+  return <div className="operator-review">
+    {targets.slice(0, order.start).map((text, i) => <p className="muted-small" key={i}>{text}</p>)}
+    <strong>培养顺序 · {order.count} 项</strong>
+    <ol>{targets.slice(order.start, end).map((text, i) => <TrainingTarget key={i} text={text} />)}</ol>
+    {targets.length > end && <>
+      <strong>模组任务与前置条件</strong>
+      {details(targets.slice(end))}
+    </>}
+  </div>
+}
+
 export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
   const [confirming, setConfirming] = useState(false)
   const [spend, setSpend] = useState(false)
   const [consent, setConsent] = useState(false)
   const batch = plan.batch
   const rotation = plan.rotation
+  const growth = plan.growth
   const timed = rotation?.mode === 'timed'
   const resume = rotation?.mode === 'resume'
   const deadline = Date.parse(plan.expires_at)
@@ -86,13 +115,17 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
   }, [deadline])
 
   const actions = plan.actions.filter(allowed)
-  const usesResources = actions.some(a => a.spends_currency || a.uses_resources || ['sss_delegate', 'event_farm', 'recruit'].includes(a.step))
-  const ready = (!(batch || rotation) || consent) && (!usesResources || spend)
+  const usesResources = actions.some(a => a.spends_currency || a.uses_resources || ['sss_delegate', 'event_farm', 'recruit', 'growth_special', 'growth_sanity'].includes(a.step))
+  const ready = (!(batch || rotation || growth) || consent) && (!usesResources || spend)
   const boundAccount = (a: AutopilotAction) => config.accounts.find(account =>
     account.id === a.account_id && account.enabled && !account.archived && account.autopilot.enabled &&
     !!a.expected_uid && a.expected_uid === account.autopilot.expected_uid &&
     !!a.endpoint && a.endpoint === account.emulator.adb_endpoint,
   )
+  const medicineActions = actions.filter(a => a.step === 'expiring_medicine' ||
+    (a.step === 'growth_sanity' && boundAccount(a)?.autopilot.daily.expiring_medicine))
+  const windows = config.accounts.filter(acc => (acc.autopilot.daily.growth_auto_open || acc.autopilot.daily.growth_open_from) && plan.actions.some(a =>
+    a.account_id === acc.id && ['growth_sanity', 'growth_special', 'material_farm'].includes(a.step)))
   const invalidReward = (a: AutopilotAction) => {
     if (!a.step.startsWith('claim_')) return false
     const p = boundAccount(a)?.autopilot
@@ -103,11 +136,66 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
     return !event || event.name !== p.reward_event.name || event.starts_at !== p.reward_event.starts_at ||
       event.ends_at !== p.reward_event.ends_at || (timed && !a.reward_slots?.length)
   }
-  const invalid = !plan.plan_id || actions.length !== plan.executable_actions || actions.some(invalidReward) ||
+  const invalidGrowth = (a: AutopilotAction) => {
+    const policy = boundAccount(a)?.autopilot
+    const p = policy?.daily
+    if (p && ['growth_sanity', 'growth_special', 'material_farm'].includes(a.step) && openingError(p)) return true
+    if (a.step === 'expiring_medicine') return !p?.expiring_medicine || p.growth_sanity || !a.uses_resources
+    if (a.step === 'base_shift' && (p?.growth_staff || p?.growth_workshop)) return true
+    if (a.step === 'material_craft' && p?.growth_workshop) return true
+    if (a.step !== 'depot_scan') {
+      for (const plan of [a.materials?.workshop, a.materials?.schedule?.workshop]) {
+        if (plan?.relay && (a.step !== 'growth_sanity' || !p || !workshopRelayAllowed(p, plan.relay))) return true
+        if (plan?.jobs.length && (!p || a.step !== 'growth_sanity' || plan.jobs.some(j => !workshopAllowed(p, j)))) return true
+      }
+    }
+    if (p?.growth_income && (a.step === 'base_collect' || a.step === 'base_drone')) return true
+    for (const income of [a.materials?.schedule?.income, a.materials?.income]) {
+      if (!income?.linked) continue
+      if (!p?.growth_income || a.step !== 'growth_sanity') return true
+      const multi = income.multi
+      if (!!multi !== !!p.growth_multi) return true
+      if (multi && (!sameSelection(p.growth_factories, multi.factories)
+        || !sameSelection(p.growth_trades, multi.trades)
+        || !sameSelection(p.growth_products, multi.products))) return true
+      if (income.actions.some(job => {
+        if (job.kind === 'restore') return !multi
+        if (job.kind === 'staff') return !multi || !p.growth_staff
+        if (job.kind === 'switch') return !multi || (job.product.endsWith('双芯片')
+          ? !p.growth_factory : !p.growth_production_limit || !multi.products.includes(job.product))
+        return (job.kind === 'orders' && !p.deliver_orders) || (job.kind === 'accelerate' && !p.base_drone)
+      })) return true
+    }
+    if (a.step === 'growth_special' || a.step === 'growth_sanity') {
+      if (!policy || !p || !a.uses_resources || specialError(p, independentShop(policy))) return true
+      const autoShop = activityShop(p)
+      const spends = !!(p.growth_red_items.length || p.growth_event_items.length || autoShop)
+      if (a.materials?.choice?.event && !p.growth_activity) return true
+      if (a.materials?.efficiency?.stage && !p.growth_penguin) return true
+      if (a.step === 'growth_special') {
+        if (!p.growth_special || a.spends_currency !== spends) return true
+      } else if (!p.growth_sanity || growthError(p) || (growth && p.growth_days !== growth.days)
+        || (a.materials?.schedule?.work?.staff?.linked && !p.growth_staff)
+        || ((spends || p.material_craft) && !a.spends_currency)) return true
+      return a.materials?.training?.special?.some(item => item.kind === 'factory' ? !p.growth_factory
+        : item.kind === 'red' ? !p.growth_red_items.includes(item.name)
+        : item.kind !== 'event' || !(p.growth_event_items.includes(item.name) ||
+          (autoShop && !p.growth_red_items.includes(item.name))))
+    }
+    if (a.step !== 'growth_auto_train')
+      return p?.growth_auto_train && (a.step === 'operator_training' || a.step === 'module_training')
+    return !p || p.material_mode !== 'growth' || !p.growth_resources || !p.growth_auto_train ||
+      !(p.operator_training || p.module_training) || (p.operator_training && !p.training_actions.length) ||
+      (p.module_training && !p.module_actions.length)
+  }
+  const invalid = !plan.plan_id || actions.length !== plan.executable_actions || actions.some(invalidReward) || actions.some(invalidGrowth) ||
+    (growth && (batch || rotation || plan.daily_account_id || plan.reward_account_id || plan.actions.length !== 1 ||
+      plan.actions[0].step !== 'growth_sanity' || plan.actions[0].account_id !== growth.account_id ||
+      !Number.isInteger(growth.days) || growth.days < 1 || growth.days > 7 || !(Date.parse(growth.until) > Date.now()))) ||
     (resume && (!rotation.checkpoint || !rotation.resume_tasks || rotation.checkpoint.budget < 1)) ||
     (rotation && (!!batch || !!plan.daily_account_id || !!plan.reward_account_id || plan.actions.some(a =>
       !rotation.queue.some(member => member.id === a.account_id) ||
-      !(dailySteps.some(d => d.id === a.step) || a.step.startsWith('claim_') ||
+      !(dailyAction(a.step) ||
         (a.step === 'cert_redeem' && a.cert_months?.length && a.spends_currency &&
           config.accounts.some(acc => acc.id === a.account_id && acc.autopilot.rotate && hasCertRotation(acc.autopilot))) ||
         (['event_clear', 'event_farm', 'activity_shop_redeem'].includes(a.step) && a.event_window &&
@@ -116,7 +204,7 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
     plan.allow_spend_currency !== config.safety.allow_spend_currency ||
     plan.max_actions_per_run !== config.safety.max_actions_per_run ||
     (plan.daily_account_id != null && (!!batch || plan.reward_account_id != null || plan.actions.some(a =>
-      a.account_id !== plan.daily_account_id || !(dailySteps.some(d => d.id === a.step) || a.step.startsWith('claim_'))))) ||
+      a.account_id !== plan.daily_account_id || !dailyAction(a.step)))) ||
     (plan.reward_account_id != null && (!!batch || plan.actions.some(a =>
       a.account_id !== plan.reward_account_id || !a.step.startsWith('claim_')))) ||
     actions.some(a => !boundAccount(a) || (a.spends_currency && !config.safety.allow_spend_currency))
@@ -146,11 +234,78 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
     if (action.step === 'visit_friends') return '每访一人占一次额度，看到上限提示即停止。'
     if (action.step === 'collect_credit') return '以收取按钮失效和余额增加为准。'
     if (action.step === 'annihilation') return '先核对合成玉进度，逐次委托。不会改用普通代理。'
-    if (action.step === 'expiring_medicine') return '仅使用核实过有效期的单瓶预选药剂，绝不使用源石。'
+    if (action.step === 'expiring_medicine') return medicineScope(policy.daily) + '核对恢复量，不超过理智自然上限，绝不使用源石。'
     if (action.step === 'depot_scan') return '只进入仓库识别目标材料，不消耗理智。'
+    if (policy.daily.material_mode === 'growth' && action.step === 'material_farm') {
+      const p = policy.daily
+      return (p.growth_resources ? '普通材料和资源关共用上限。' : '') + '仅在候选关中补缺，每场占一次提交额度。每日最多 ' + p.material_runs
+        + ' 场，单场至多 ' + p.sanity_cost_limit + ' 理智，保留 ' + p.sanity_reserve + ' 理智。'
+        + (p.growth_expand && !p.material_craft ? '配方只补原料，需手动加工。' : '')
+        + (p.sanity_clear && !p.growth_sanity ? '备齐后仍会执行独立的清理智任务。' : '')
+    }
+    if (policy.daily.material_mode === 'growth' && action.step === 'material_craft')
+      return '逐件核对原料与龙门币，每件占一次提交额度。每日最多 ' + policy.daily.craft_limit
+        + ' 件，加工费上限 ' + policy.daily.craft_lmd_limit.toLocaleString() + ' 龙门币。保留培养费用和计划余额。'
     if (action.step === 'material_craft') return '按培养计划逐件加工，消耗原料和龙门币。每件占一次提交额度，结果不明时停止。'
+    if (action.step === 'growth_special') {
+      const p = policy.daily
+      return [
+        '按当场库存逐件复核。每次只生产 1 件或兑换 1 份，超过缺口的整包不买，读数不全或够用即停。',
+        p.growth_factory && (p.growth_multi ? '所选制造站合计' : '制造站' + p.growth_station) + ' 每日最多生产 ' + p.growth_factory_limit
+          + ' 件双芯片，每件用同职业芯片组 2 个和芯片助剂 1 个。仅限有进驻、空闲、关闭自动补货的授权站。',
+        !!p.growth_red_items.length && '采购凭证兑换' + p.growth_red_items.map(name => name + '（' + redPrices[name] + ' 红票）').join('、')
+          + '，每日最多支出 ' + p.growth_red_limit + '，保留 ' + p.growth_red_reserve + '。',
+        !!p.growth_event_items.length && '「' + p.growth_event_name + ' · ' + p.growth_shop_name + '」仅兑换限量'
+          + p.growth_event_items.join('、') + '。活动币按实价，每份最多 ' + p.growth_event_price
+          + '，每日最多支出 ' + p.growth_event_limit + '，保留 ' + p.growth_event_reserve + '。',
+        !!p.growth_red_runs && '红票仅在开放时刷 ' + p.growth_red_stages.join('、') + '，每日最多 ' + p.growth_red_runs + ' 场。',
+        !!p.growth_event_runs && '活动币只刷 ' + p.growth_event_stages.map(r =>
+          r.stage + '（' + r.cost + ' 理智，预计 ' + r.gain + ' 币）').join('、') + '，每日最多 ' + p.growth_event_runs + ' 场。',
+        farmsCurrency(p) && '保留 ' + p.sanity_reserve + ' 理智，单场上限 ' + p.sanity_cost_limit
+          + ' 理智。只补下一份可兑换商品的差额。每场后复查商店余额，够用就兑换，预估掉落不计入余额。每场和每份各占一次提交额度。',
+        farmsCurrency(p) && p.sanity_clear && !p.growth_sanity && '独立的清理智任务仍会执行。',
+      ].filter(Boolean).join('')
+    }
     if (action.step === 'operator_training') return '下列为授权顺序，执行受每日步数和龙门币额度限制。逐步消耗作战记录、龙门币或材料，专精启动后等待后续轮换结训。'
-    if (action.step === 'module_training') {
+    let growthNotice = ''
+    if (action.step === 'growth_sanity') {
+      const p = policy.daily
+      growthNotice = [
+        '材料、红票和活动币合计每天最多 ' + p.sanity_runs + ' 场，各项限额同时生效。单场最多 '
+          + p.sanity_cost_limit + ' 理智，保留 ' + p.sanity_reserve + ' 理智。达标后不刷固定关卡。',
+        p.material_farm && '材料刷取每日最多 ' + p.material_runs + ' 场，含资源关和已授权的活动材料关。',
+        p.growth_penguin && '企鹅物流统计只用于比较候选关，预计产出不计入库存，不增加授权。',
+        activityScope(p),
+        p.material_craft && '每日最多加工 ' + p.craft_limit + ' 批，加工费上限 ' + p.craft_lmd_limit.toLocaleString() + ' 龙门币。',
+        workshopScope(p),
+        p.growth_special && '只按实测缺口生产或兑换，回仓核实后继续。',
+        p.growth_income && incomeScope(p) + '收菜和加速随培养执行，预计回仓量不计入库存。',
+        p.growth_staff && '换班随培养执行，按本号在岗情况、心情和技能安排训练协助、'
+          + (p.growth_multi ? '所选制造站、贸易站' : '制造站') + '和宿舍，不另做独立换班。'
+          + (p.full_rotation ? '允许调入效率更高的替补。' : '仅补空位和替换心情低于 5 的干员。'),
+        !p.growth_auto_train && '总预算只负责备料，备齐后停止。',
+        medicineScope(p),
+        p.expiring_medicine && '只补下一场和保留量的缺口。逐瓶确认，够用就停，每瓶占一次提交额度。不超过自然上限，不用永久药、期限不明的药或源石。',
+        growth ? '理智仍不足则等自然恢复，作战达限后等次日重置。' : '本轮理智仍不足时暂停，不启用跨天等待。',
+      ].filter(Boolean).join('')
+      if (!p.growth_auto_train) return growthNotice
+    }
+    if (action.step === 'growth_auto_train' || action.step === 'growth_sanity') {
+      const p = policy.daily
+      growthNotice = [
+        growthNotice,
+        '按总预算优先级培养，同档截止时间早的优先，时间相同或均未设置时' + (p.growth_first === 'modules' ? '模组' : '常规') + '优先。',
+        p.operator_training && '干员至 P' + Math.min(p.growth_priority, p.training_priority) + '，每日最多 '
+          + p.training_limit + ' 步、' + p.training_lmd_limit.toLocaleString() + ' 龙门币，可能消耗作战记录和材料。',
+        p.module_training && '模组至 P' + Math.min(p.growth_priority, p.module_priority) + '、最高 ' + p.module_max_level + ' 级。',
+        p.module_training && p.module_actions.includes('mission') && '模组作战另计，每日最多 ' + p.module_mission_runs + ' 场。',
+        p.module_training && p.module_actions.some(k => k !== 'mission') && '解锁与升级每日最多 '
+          + p.module_limit + ' 步、' + p.module_lmd_limit.toLocaleString() + ' 龙门币，保留 ' + p.module_block_reserve + ' 个模组数据块。',
+        '下一步材料不足或未核实即暂停，达标后停止。',
+      ].filter(Boolean).join('')
+      if (!p.module_training) return growthNotice
+    }
+    if (['module_training', 'growth_auto_train', 'growth_sanity'].includes(action.step)) {
       if (action.summary === '恢复阿米娅原职业') return '只核对并恢复原职业。若玩家已改为其他职业，将停止恢复。'
       const p = policy.daily
       const missions = p.module_actions.includes('mission')
@@ -158,6 +313,7 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
       const prts = missions && p.module_routes.some(r => r.mode !== 'proxy')
       const push = p.module_push && (roles.length > 0 || prts)
       return [
+        growthNotice,
         missions && '请核对关卡和分区、主备作业、编队栏位及代理覆盖权限。',
         prts && p.module_low_cost && '低配匹配优先选用 ' + p.module_low_rarity + ' 星及以下干员。',
         prts && p.module_substitute !== 'off' && '每场最多替换 ' + p.module_substitute_limit + ' 人，请核对技能和部署顺序。',
@@ -212,7 +368,12 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
     <section className="card">
       <div className="card-head">
         <div>
-          <h2>{resume ? '断点续跑演练' : rotation ? timed ? '定时轮换演练' : '即时轮换演练' : batch ? '连续演练' : plan.daily_account_id ? '单号日常演练' : plan.reward_account_id ? '单号领奖演练' : '本轮演练'} · {actions.length} / {plan.total_actions} 项可执行</h2>
+          <h2>{growth ? '单号跨天培养演练' : resume ? '断点续跑演练' : rotation ? timed ? '定时轮换演练' : '即时轮换演练' : batch ? '连续演练' : plan.daily_account_id ? '单号日常演练' : plan.reward_account_id ? '单号领奖演练' : '本轮演练'} · {actions.length} / {plan.total_actions} 项可执行</h2>
+          {growth && <>
+            <p>仅限 {growth.account_id} 的总预算备料与按总预算授权的培养。确认后立即开始，最长 {growth.days} 天，截止 {formatTime(growth.until)}（本地时间）。</p>
+            <p className="muted-small">关卡未开放时先补其他缺口，不为未开放的关卡用药。其他步骤也暂时无法推进时，在授权期内等最早可用的关卡开放后复核，继续刷取、兑换、制造和培养。</p>
+            <p className="muted-small">理智不足时仅按勾选范围用药，未授权、无合适药剂或用药达限时等自然恢复。每日额度于北京时间 04:00 重置。每次继续都会核对计划、账号、库存与当日用量。达标、后台退出、配置或计划变化、结果待核实时停止。</p>
+          </>}
           {rotation && <>
             <p>{rotation.queue.map(a => a.name + (a.auto_login ? a.launch_instance ? '（实例 ' + a.instance + ' 自动登录）' : '（自动登录）' : '（首页）')).join(' → ')}</p>
             <p className="muted-small">仅处理已勾选的日常、凭证兑换、限时活动和领奖。每号连接、读取及异常恢复合计最多重试 {rotation.retry_limit} 次，首次等待 {rotation.retry_delay_seconds} 秒，按次数递增。</p>
@@ -221,11 +382,14 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
             {rotation.checkpoint && <p className="note-line">从 {formatTime(rotation.checkpoint.updated)} 的断点继续一次，已按当前回执排除完成项，不恢复原定时授权。</p>}
             {timed && <p className="note-line">北京时间 {rotation.times.join(' / ')} · {rotation.days} 天共 {rotation.slots.length} 次 · 首次 {rotation.slots[0]?.slice(0, 16).replace('T', ' ')} · 最后 {rotation.slots.at(-1)?.slice(0, 16).replace('T', ' ')}。下方显示完整额度，到点按当时回执扣除已用部分。</p>}
           </>}
-          {plan.daily_account_id && <p>仅限 {plan.daily_account_id} 勾选的日常作战、仓库、加工站、干员与模组养成、用药、公招、基建、好友、信用与领奖项目。</p>}
+          {plan.daily_account_id && <p>仅限 {plan.daily_account_id} 勾选的日常作战、仓库、加工站、双芯片生产与专项兑换、干员与模组养成、用药、公招、基建、好友、信用与领奖项目。</p>}
           {plan.reward_account_id && <p>仅限 {plan.reward_account_id} 的勾选奖励，不含作战、兑换或其他账号。</p>}
           {batch && <p>{strategies[batch.strategy]} · 最多 {batch.rounds} 轮 · 间隔 {batch.interval_seconds} 秒 · 最长 {batch.duration_minutes} 分钟</p>}
+          {windows.map(acc => <p key={acc.id} className="note-line">
+            {acc.name} · {openingError(acc.autopilot.daily) || openingWindow(acc.autopilot.daily)}
+          </p>)}
           <p className="muted-small">
-            演练有效至 {formatTime(plan.expires_at)} · 全部账号合计最多提交 {rotation?.checkpoint?.budget ?? plan.max_actions_per_run} 次
+            演练有效至 {formatTime(plan.expires_at)} · {growth ? '每轮' : '全部账号合计'}最多提交 {rotation?.checkpoint?.budget ?? plan.max_actions_per_run} 次
           </p>
         </div>
         <span className="tag">演练未操作游戏</span>
@@ -236,13 +400,36 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
             <div>
               <strong>{action.account_name} · {action.summary}</strong>
               <p className="muted-small">UID {action.expected_uid || '未绑定'} · 设备 {action.endpoint || '未绑定'}</p>
-              {!!action.targets?.length && (['operator_training', 'module_training'].includes(action.step)
+              {!!action.targets?.length && (['growth_auto_train', 'growth_sanity'].includes(action.step) ? <GrowthTargets action={action} />
+                : action.step === 'growth_special' ? <div className="supply-review">
+                    {action.targets.map((line, i) => <p key={i}>{line}</p>)}
+                  </div>
+                : ['operator_training', 'module_training'].includes(action.step)
                 ? <div className="operator-review">
                     {action.targets.slice(0, 3).map(t => <p className="muted-small" key={t}>{t}</p>)}
                     {action.targets.length > 3 && <ol>{action.targets.slice(3).map((t,i) => <TrainingTarget key={i} text={t} />)}</ol>}
                   </div>
                 : <p className="note-line">目标 {describeTargets(action)}</p>)}
-              {action.materials && <MaterialGaps report={action.materials} />}
+              {action.materials && <Suspense fallback={<p>正在读取材料缺口和开放日历…</p>}>
+                <MaterialGaps report={action.materials} />
+              </Suspense>}
+              {!timed && action.step === 'growth_sanity' && action.daily_usage?.combat && <p className="muted-small">
+                今日已用理智药 {action.daily_usage.combat.expiring_medicine} 瓶
+              </p>}
+              {!timed && action.step === 'growth_sanity' && action.daily_usage?.base && boundAccount(action)?.autopilot.daily.growth_income &&
+                <p className="muted-small">
+                  今日已提交基建生产 {action.daily_usage.base.produced ?? 0} 件 · 使用无人机 {action.daily_usage.base.drones} 架
+                  {action.daily_usage.base.supply.includes('harvest') && ' · 本班已收货'}
+                  {action.daily_usage.base.supply.includes('orders') && ' · 本班已交付'}
+                  {!!action.daily_usage.base.switch_rooms?.length && ' · 本班已换配方 ' + action.daily_usage.base.switch_rooms.length + ' 间'}
+                  {!!action.daily_usage.base.restore_rooms?.length && ' · 本班已恢复 ' + action.daily_usage.base.restore_rooms.length + ' 间'}
+                  {!!action.daily_usage.base.drone_rooms?.length && ' · 今日已加速 ' + action.daily_usage.base.drone_rooms.join('、')}
+                </p>}
+              {['growth_special', 'growth_sanity'].includes(action.step) && action.daily_usage?.special && <p className="muted-small">
+                今日已用额度 · 生产双芯片 {action.daily_usage.special.factory} 件 · 支出红票 {action.daily_usage.special.red} · 支出活动币 {action.daily_usage.special.event}
+                {!!action.daily_usage.special.red_runs && ' · 刷红票 ' + action.daily_usage.special.red_runs + ' 场'}
+                {!!action.daily_usage.special.event_runs && ' · 刷活动币 ' + action.daily_usage.special.event_runs + ' 场'}
+              </p>}
               {action.cert_months?.map(m => <p className="muted-small" key={m.period}>
                 <strong>{m.period} 游戏月</strong> · 北京时间 {m.resets_at.slice(0, 16).replace('T', ' ')} 重置
                 <br />绿票已用 {m.green_spent}，最多再用 {m.green_left}，保留 {m.green_reserve}
@@ -274,7 +461,7 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
                 : <p className="note-line text-warn">{action.blocked_reason || '未满足执行条件'}</p>}
             </div>
             <span className={allowed(action) ? 'tag tag-running' : 'tag'}>
-              {allowed(action) ? '条件满足' : action.blocked_code === 'already_claimed' ? action.event_window || action.reward_event ? '本轮跳过' : '已完成或达限' : '已拦截'}
+              {allowed(action) ? '条件满足' : action.blocked_code === 'already_claimed' ? action.event_window || action.reward_event || action.materials || action.step.startsWith('growth_') ? '本轮跳过' : '已完成或达限' : '已拦截'}
             </span>
           </div>
         ))}
@@ -283,8 +470,12 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
         <p className="note-line text-warn">{reason}</p>
       ) : confirming ? (
         <div className="execution-confirm">
-          <strong>{timed ? '确认后将在上述时点实际操作游戏' : '即将实际操作游戏'}</strong>
+          <strong>{growth ? '即将启用本号跨天培养' : timed ? '确认后将在上述时点实际操作游戏' : '即将实际操作游戏'}</strong>
           <p>请核对上方每个账号、UID、设备与目标。未授权自动登录的游戏须停留在首页，请勿同时操作设备或启动其他助手。</p>
+          {growth && <label className="check-row">
+            <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+            同意立即开始本号跨天培养，在 {formatTime(growth.until)} 前按上述范围自动继续，不逐轮确认。可在本页取消后续执行。
+          </label>}
           {rotation && <label className="check-row">
             <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
             同意按上述顺序、启动权限和恢复策略{timed ? '在全部所列时点执行日常，无需逐次确认。' : resume ? '仅续跑剩余任务一次。' : '立即轮换一次。'}
@@ -296,15 +487,36 @@ export function AutopilotReview({ plan, config, blocked, onRun }: ReviewProps) {
           {usesResources && (
             <label className="check-row">
               <input type="checkbox" checked={spend} onChange={e => setSpend(e.target.checked)} />
-              我已核对各项消耗，同意仅按上述范围使用理智、理智药、委托卡、代币、凭证、代理卡、招聘许可、信用、龙门币、作战记录、养成材料、事相结晶、模组数据块、数据增补条与增补仪、赤金、无人机或线索。
+              <span>
+                {growth ? '我已核对各项消耗，同意仅按上述授权使用理智、红票、活动币、龙门币、作战记录、养成材料、模组材料及事相结晶。'
+                  : '我已核对各项消耗，同意仅按上述范围使用理智、委托卡、代币、凭证、代理卡、招聘许可、信用、龙门币、作战记录、养成材料、事相结晶、模组数据块、数据增补条与增补仪、赤金、无人机或线索。'}
+                {actions.some(a => a.step === 'growth_special') && '专项补缺仅执行已勾选的双芯片生产、红票和活动币刷取及兑换。'}
+                {actions.filter(a => a.step === 'growth_sanity').map(a => {
+                  const daily = boundAccount(a)?.autopilot.daily
+                  return daily && (daily.growth_activity || daily.growth_staff || daily.growth_income || daily.growth_workshop) && <span key={a.account_id}>
+                    <br />{a.account_name} · {activityScope(daily)}
+                    {daily.growth_income && '同意' + incomeScope(daily)}
+                    {daily.growth_workshop && '同意' + workshopScope(daily)}
+                    {daily.growth_staff && '同意按培养计划安排训练室协助干员，调整'
+                      + (daily.growth_multi ? '所选制造站、贸易站' : '制造站') + '和宿舍进驻名单。'}
+                  </span>
+                })}
+                {medicineActions.map(a => {
+                  const daily = boundAccount(a)?.autopilot.daily
+                  return daily && <span key={a.account_id}><br />同意 {a.account_name} 使用理智药。{medicineScope(daily)}</span>
+                })}
+                {growth && !medicineActions.length && '不使用理智药。'}
+                {(growth || medicineActions.length > 0) && '绝不使用源石。'}
+              </span>
             </label>
           )}
           <div className="actions">
             <button className="btn btn-danger" disabled={!ready}
               onClick={() => {
-                if (deadline > Date.now() && ready) onRun(plan.plan_id, usesResources)
+                if (deadline > Date.now() && ready && (!growth || Date.parse(growth.until) > Date.now()))
+                  onRun(plan.plan_id, usesResources, !!growth && consent)
               }}>
-              {timed ? '确认启用定时轮换' : resume ? '确认续跑剩余任务' : rotation ? '确认立即轮换' : batch ? '确认启动连续托管' : '确认执行本轮 ' + actions.length + ' 项'}
+              {growth ? '确认启用跨天培养' : timed ? '确认启用定时轮换' : resume ? '确认续跑剩余任务' : rotation ? '确认立即轮换' : batch ? '确认启动连续托管' : '确认执行本轮 ' + actions.length + ' 项'}
             </button>
             <button className="btn" onClick={() => { setConfirming(false); setSpend(false); setConsent(false) }}>取消</button>
           </div>

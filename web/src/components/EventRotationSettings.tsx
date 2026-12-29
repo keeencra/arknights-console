@@ -1,4 +1,6 @@
 import type { AccountConfigItem } from '../types'
+import { materialFarmName } from './useAutopilot'
+import { activityShop, independentShop, shopConflict } from './growthPolicy'
 
 type Policy = AccountConfigItem['autopilot']
 type Schedule = Policy['event_rotation']
@@ -9,6 +11,10 @@ export const hasEventRotation = (p: Policy) => p.event_rotation.enabled && (
 )
 
 export function eventError(p: Policy, stages: string[]) {
+  if ((p.daily.growth_event_items?.length || activityShop(p.daily)) && independentShop(p)) return shopConflict
+  if (p.daily.growth_event_items?.some(name => p.activity_shop_excluded?.some(
+    item => item.normalize('NFKC').replace(/\s/g, '') === name)))
+    return '专项兑换商品在活动商店排除名单中，请核对授权。'
   const s = p.event_rotation
   if (!s.enabled) return
   if (!p.event_name.trim() || !hasEventRotation(p)) return '请填写活动名称，并开启活动推图或活动商店兑换。'
@@ -48,7 +54,7 @@ export function EventRotationSettings({ policy: p, update, preset }: {
   const match = preset?.name && preset.name === p.event_name.trim() ? preset : undefined
   const battles = p.allow_event_clear && p.event_clear_mode !== 'off'
   const shop = p.allow_activity_shop && p.activity_shop_mode !== 'off'
-  const normal = [p.daily.material_farm && (p.daily.material_mode === 'modules' ? '按模组目标刷取' : p.daily.material_mode === 'training' ? '按培养目标刷取' : p.daily.material_mode === 'demand' ? '按需刷材料' : p.daily.material_stage),
+  const normal = [p.daily.material_farm && materialFarmName(p.daily, p.daily.material_stage),
     p.daily.sanity_clear && p.daily.sanity_stage].filter(Boolean)
   return <div className="panel rotation-settings event-rotation">
     <div className="card-head">

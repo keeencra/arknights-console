@@ -50,6 +50,8 @@ export function ModuleSettings({ id, p, disabled, change }: Props) {
           <span className="tag">{current == null ? '等级待核实' : current === 0 ? '未解锁' : 'Lv.' + current}
             {current != null && current >= target ? ' · 已达标' : ' → Lv.' + target}</span>
         </div>
+        {targets.some(t => t.deadline) && <p className="muted-small">计划截止（北京时间） · {targets.map(t =>
+          'P' + t.priority + ' Lv.' + t.level + ' ' + (t.deadline?.slice(0, 16).replace('T', ' ') || '未设置')).join('、')}</p>}
         {!ready && <p className="text-warn">需要持有干员并达到精二 {o.level} 级才能执行模组操作。</p>}
         {current == null && <p className="text-warn">请在模组培养补录实测等级，确认尚未解锁时填 0。</p>}
         {active && current === 0 && Array.from({ length: o.missions }, (_, j) => j + 1).map(mission => {

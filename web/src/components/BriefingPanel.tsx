@@ -1,13 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import type { AccountOverview, DailyPolicy, ExportInfo, MaterialReport, OverviewResponse, SixStar } from '../types'
-import { MaterialGaps } from './MaterialSettings'
+import type { AccountOverview, DailyBaseUsage, DailyPolicy, ExportInfo, MaterialReport, OverviewResponse, SixStar, SpecialKind, SpecialUsage, WorkshopPlan } from '../types'
+import { activityScope, activityShop, farmsCurrency, incomeScope, medicineScope, openingWindow, specialSources, workshopScope } from './growthPolicy'
 import { ExportSource, formatTime } from './DataSource'
-import { dailySteps, rewards, stepLabel } from './useAutopilot'
+import { dailySteps, materialFarmName, rewards, stepLabel } from './useAutopilot'
 import { MODULE_DEPLOY } from './policyOptions'
 import GameProgress, { type ObservationMap } from './GameProgress'
-import TrainingPanel from './TrainingPanel'
 
+const TrainingPanel = lazy(() => import('./TrainingPanel'))
 const ModulePanel = lazy(() => import('./ModulePanel'))
+const MaterialGaps = lazy(() => import('./MaterialGaps'))
+const GrowthWorkshop = lazy(() => import('./GrowthWorkshop'))
 
 type Stock = Record<string, number>
 type LiveBattleEvidence = {
@@ -21,15 +23,89 @@ type LiveBattleEvidence = {
 type Receipt = {
   step: string; target: string; event: string; created_at: string; resolved_at: string | null
   outcome: string; facts: { cost?: number; currency?: string; before?: number | string[]; cards?: number
+    action?: string; quote?: { balance: number; price: number; pack: number }; gap?: number
+    job?: { kind: SpecialKind; name: string; station?: number; gap: number; product_before: number; event?: string; shop?: string }; quantity?: number
+    income_job?: {
+      kind: 'harvest' | 'orders' | 'produce' | 'accelerate' | 'switch' | 'restore'
+      station: number; product: string; previous?: string; quantity: number; gold: number; income: number
+    }
+    staff?: { kind?: string; restoring?: boolean; before?: string[]; after?: string[]; helper?: boolean; name?: string; skills?: string[] }
+    output?: number; category?: 'chip' | 'book' | 'building'
+    padding?: { target: string; reserve: Stock }; parts?: Stock
     weekly?: number; cap?: number; gain?: number; minutes_left?: number; job_id?: number; attempt?: number
+    need?: { stage: string; cost: number; reserve: number; gap: number; source: string }
     from_role?: string; to_role?: string; sanity?: number
     support?: string; generated?: boolean; replacements?: string[][]
     complex?: boolean; live?: boolean; variant?: number; routes?: number; waves?: number; deployment?: DailyPolicy['module_deploy']; enemy_total?: number
     node_type?: 'tutorial' | 'fixed' | 'battle'; cross?: boolean; unlock_role?: 'WARRIOR' | 'MEDIC'
     kind?: string; count?: number; plan?: string[]; placed?: number; visit?: number; slot?: number; discount?: number; tags?: string[] }
-  evidence: { after?: number | string[]; weekly?: number; income?: number; placed?: number; stars?: number; strip?: number; device?: number; recorded?: boolean; replaced?: boolean; failure?: 'defeat' | 'rejected'; defeated_enemies?: number; unlocked?: boolean; live?: LiveBattleEvidence }
+  evidence: { after?: number | string[]; product_after?: number; quantity?: number; cost?: number; station?: number
+    queue?: number; received?: number; gold_after?: number
+    balance?: number; gain?: number
+    weekly?: number; income?: number; placed?: number; stars?: number; strip?: number; device?: number; recorded?: boolean; replaced?: boolean; failure?: 'defeat' | 'rejected'; defeated_enemies?: number; unlocked?: boolean; live?: LiveBattleEvidence }
+}
+
+const medicineSources: Record<string, string> = {
+  material_farm: '材料与资源', red: '红票', event: '活动币',
+  module_mission: '模组任务', module_prerequisite: '模组前置作战',
+}
+
+function MedicineReceipt({ facts: f, evidence: e }: Pick<Receipt, 'facts' | 'evidence'>) {
+  const need = f.need
+  return <>
+    理智 {f.before ?? '—'} → {e.after ?? '待核实'} · 1 瓶
+    <p className="muted-small">标示恢复 {f.gain ?? '—'} 理智 · 剩余有效期 ≤ {f.minutes_left ?? '—'} 分钟</p>
+    {need && <p className="muted-small">{medicineSources[need.source] ?? '培养作战'} · {need.stage}
+      {' · '}单场 {need.cost} · 保留 {need.reserve} · 用药前还缺 {need.gap} 理智</p>}
+  </>
+}
+
+function IncomeReceipt({ facts: f, evidence: e, outcome }: Pick<Receipt, 'facts' | 'evidence' | 'outcome'>) {
+  const job = f.income_job
+  if (!job) return <>基建回执待核实</>
+  const verified = outcome === 'verified'
+  if (job.kind === 'switch' || job.kind === 'restore') return <>
+    制造站 {job.station} · {verified ? '已核实' : '计划'}{job.kind === 'restore' ? '恢复原配方' : '切换配方'}
+    <p className="muted-small">{job.previous || '待核实'} → {job.product}</p>
+  </>
+  return <>
+    {job.product === '龙门商法' ? '贸易站' : '制造站'} {job.station} · {job.product}
+    <p className="muted-small">
+      {job.kind === 'orders' ? verified
+        ? <>赤金 −{job.gold} · 龙门币 +{e.income ?? job.income} · 剩余赤金 {e.gold_after ?? '待核实'}</>
+        : <>拟用 {job.gold} 赤金交付 · 预计 {job.income} 龙门币</>
+        : job.kind === 'produce' ? <>{verified ? '已提交生产 ' : '拟提交生产 '}{verified ? e.queue ?? job.quantity : job.quantity} 件</>
+        : job.kind === 'harvest' ? <>{verified ? '已收货 ' : '拟收货 '}{verified ? e.received ?? job.quantity : job.quantity} 件</>
+        : <>无人机 {f.before ?? '待核实'} → {verified ? e.after ?? '待核实' : '待核实'} · {verified ? '使用 ' : '拟用 '}{job.quantity} 架</>}
+    </p>
+  </>
+}
+
+function SpecialReceipt({ facts: f, evidence: e, outcome }: Pick<Receipt, 'facts' | 'evidence' | 'outcome'>) {
+  const job = f.job
+  if (!job) return <>专项记录待核实</>
+  const verified = outcome === 'verified'
+  if (f.action === 'farm') return <>
+    {job.kind === 'red' ? '刷红票' : '刷活动币'} · {job.name} × {f.quote?.pack ?? '—'}
+    {job.event && <p className="muted-small">{job.event} · {job.shop}</p>}
+    <p className="muted-small">单份 {f.quote?.price ?? '—'} · 战前还缺 {f.gap ?? '—'}</p>
+    <p className="muted-small">余额 {f.quote?.balance ?? '—'} → {e.balance ?? '待核实'}
+      {verified && e.gain != null && '（+' + e.gain + '）'}</p>
+    <p className="muted-small">理智 {f.before ?? '—'} → {e.after ?? '待核实'}{e.stars && ' · ' + e.stars + ' 星'}</p>
+  </>
+  const source = job.kind === 'factory' ? '制造站' + (e.station ?? job.station ?? '待核实') : specialSources[job.kind]
+  return <>
+    {source} · {job.name} × {e.quantity ?? f.quantity ?? '—'} · 原缺口 {job.gap}
+    {job.kind === 'event' && job.event && job.shop && <p className="muted-small">{job.event} · {job.shop}</p>}
+    <p className="muted-small">库存 {job.product_before} → {e.product_after ?? '待核实'}</p>
+    {job.kind !== 'factory' && <p className="muted-small">
+      {job.kind === 'red' ? '采购凭证' : '活动币'}{verified ? '扣除' : '拟扣'} {e.cost ?? f.cost ?? '—'}
+      {' · '}{f.before ?? '—'} → {e.after ?? '待核实'}
+    </p>}
+  </>
 }
 interface Briefing {
+  workshop?: WorkshopPlan | null
   daily?: {
     day: string; policy: DailyPolicy
     materials?: MaterialReport | null
@@ -37,7 +113,8 @@ interface Briefing {
       hired: number[]; started: number[]; visits: number; limited: boolean
       collected: boolean; earned: number | null; slots: number[]; spent: number
       manual: number; last_at: string | null
-      crafted: number; craft_lmd: number
+      crafted: number; craft_lmd: number; padded?: number
+      special?: SpecialUsage
       training_steps: number; training_lmd: number
       module_steps: number; module_lmd: number; module_blocks: number; module_runs: number; module_prts_runs: number; module_stalled: string[]
       module_failures: number; module_switches: number
@@ -45,7 +122,7 @@ interface Briefing {
       module_complex_runs: number; module_optimized_runs: number
       module_chapters: number; module_crystals: number; module_pushes: number; module_forms: number; module_stories: number
       module_tutorials: number; module_fixed: number; module_cross: number; module_role_unlocks: number
-      base: { period: string; rooms: string[]; supply: string[]; drones: number; clues: string[] }
+      base: DailyBaseUsage
       combat: { week: string; annihilation: number; expiring_medicine: number; sanity_clear: number; material_farm: number; spent: number; restored: number }
     } | null
   }
@@ -168,14 +245,27 @@ function Review({ data, onReview }: { data: Briefing; onReview: () => void }) {
           <tr key={i}>
             <td>{formatTime(created_at)}</td>
             <td>{stepLabel(step)} · {target}{event && step.startsWith('event') && <p className="muted-small">{event}</p>}</td>
-            <td>{step === 'base_shift' ? <>{Array.isArray(f.before) && f.before.join('、') || '空位'} → {Array.isArray(e.after) ? e.after.join('、') : '计划 ' + f.plan?.join('、')}</>
+            <td>{step === 'base_shift' ? <>
+                {f.staff?.kind === 'production' && (f.staff.restoring ? '恢复原班组 · ' : '生产换班 · ')}
+                {f.staff?.kind === 'workshop' && (f.staff.restoring ? '恢复加工岗位 · ' : '加工站换班 · ')}
+                {f.staff?.kind === 'workshop_dorm' && (f.staff.helper
+                  ? <>恢复协助 · {f.staff.name}{!!f.staff.skills?.length && '（' + f.staff.skills.join('、') + '）'} · </>
+                  : '加工干员休息 · ')}
+                {f.staff?.kind === 'workshop_return' && (f.staff.helper ? '结束恢复协助 · ' : '恢复宿舍名单 · ')}
+                {Array.isArray(f.before) && f.before.join('、') || f.staff?.before?.join('、') || '空位'} → {Array.isArray(e.after) ? e.after.join('、') || '空位' : '计划 ' + ((f.plan ?? f.staff?.after)?.join('、') || '空位')}
+              </>
+              : f.income_job && (step === 'base_collect' || step === 'base_drone') ? <IncomeReceipt facts={f} evidence={e} outcome={outcome} />
               : step === 'base_collect' ? <>{f.kind === 'orders' ? '订单交付' : '制造站收货'} · {f.count} 处 {e.income && ' · 龙门币 +' + e.income}</>
               : step === 'base_drone' ? <>无人机 {f.before} → {e.after ?? '待核实'} · 本次 {f.cost} 架</>
-              : step === 'expiring_medicine' ? <>理智 {f.before} → {e.after ?? '—'} · 1 瓶 · 有效期 ≤ {f.minutes_left} 分钟</>
+              : step === 'expiring_medicine' ? <MedicineReceipt facts={f} evidence={e} />
               : step === 'annihilation' ? <>合成玉 {f.weekly} → {e.weekly ?? '—'} / {f.cap}<p className="muted-small">1 张委托卡 · 理智 {f.before} → {e.after ?? '—'}</p></>
               : step === 'operator_training' ? <>养成 1 步{f.cost ? ' · ' + f.cost + ' 龙门币' : ''}{target.includes('开始专精') && ' · 开始训练不代表已结训'}</>
               : step === 'module_training' ? <ModuleReceipt facts={f} evidence={e} outcome={outcome} />
-              : step === 'material_craft' ? <>加工 {target} × 1 · 龙门币 {f.before} → {e.after ?? '待核实'}</>
+              : step === 'growth_special' ? <SpecialReceipt facts={f} evidence={e} outcome={outcome} />
+              : step === 'material_craft' ? <>
+                {outcome !== 'verified' && '拟'}{f.padding ? '垫刀' : f.category === 'chip' ? '转换' : '加工'} {target} × {f.output ?? 1} · 龙门币 {f.before} → {e.after ?? '待核实'}
+                {f.padding && <p className="muted-small">保底目标 {f.padding.target} · 原料 {Object.entries(f.parts ?? {}).map(([name, n]) => name + ' × ' + n).join('、') || '待核实'}</p>}
+              </>
               : step === 'sanity_clear' || step === 'material_farm' ? <>理智 {f.before} → {e.after ?? '—'} · {e.stars ? e.stars + ' 星' : '无三星回读'}</>
               : step === 'base_clue' ? f.kind === 'insert' ? <>已放入 {f.placed} → {e.placed ?? '待核实'}</> : target
               : f.cost != null ? <>{outcome === 'verified' ? '扣除' : '拟扣'} {f.cost} {currencies[f.currency ?? '']} · {f.before ?? '—'} → {e.after ?? '—'}
@@ -199,11 +289,22 @@ function Review({ data, onReview }: { data: Briefing; onReview: () => void }) {
 
 function DailyUsage({ daily, bound }: { daily: NonNullable<Briefing['daily']>; bound: boolean }) {
   const { policy: p, usage: u } = daily
+  const growthRuns = u ? u.combat.material_farm + u.combat.sanity_clear + (u.special?.red_runs ?? 0) + (u.special?.event_runs ?? 0) : 0
+  const runs = (n: number | undefined, limit: number) => n || limit
+    ? '（刷取 ' + (n ?? 0) + (limit ? ' / ' + limit : '') + ' 场）' : ''
   const figures = u && {
-    base_collect: [u.base.supply.includes('harvest') ? '已收取产物' : '暂无收货回执',
-      u.base.supply.includes('orders') ? '龙门商法已交付' : p.deliver_orders ? '暂无交付回执' : '订单交付关闭'],
-    base_shift: ['已换 ' + u.base.rooms.length + ' 间', u.base.rooms.join('、') || (p.full_rotation ? '全基建轮换' : '低心情替换与补位')],
-    base_drone: ['已用 ' + u.base.drones + ' / ' + p.drone_limit + ' 架', '目标 ' + p.drone_product + ' · 保留 ' + p.drone_reserve + ' 架'],
+    base_collect: [u.base.harvest_rooms?.length ? '制造站 ' + u.base.harvest_rooms.join('、') + ' 已收货'
+      : u.base.supply.includes('harvest') ? '已收取产物' : '暂无收货回执',
+      (u.base.order_rooms?.length ? '贸易站 ' + u.base.order_rooms.join('、') + ' 已交付'
+        : u.base.supply.includes('orders') ? '龙门商法已交付' : p.deliver_orders ? '暂无交付回执' : '订单交付关闭')
+        + (u.base.switch_rooms?.length ? ' · 本班切换配方 ' + u.base.switch_rooms.length + ' 间' : '')
+        + (u.base.restore_rooms?.length ? ' · 本班恢复原配方 ' + u.base.restore_rooms.length + ' 间' : '')
+        + (p.growth_income || u.base.produced ? ' · 今日提交生产 ' + (u.base.produced ?? 0)
+          + (p.growth_income ? ' / ' + p.growth_production_limit : '') + ' 件' : '')],
+    base_shift: ['已换 ' + u.base.rooms.length + ' 间', u.base.rooms.join('、') || (p.growth_staff || p.growth_workshop ? '按培养计划换班' : p.full_rotation ? '全基建轮换' : '低心情替换与补位')],
+    base_drone: ['已用 ' + u.base.drones + ' / ' + p.drone_limit + ' 架',
+      (p.growth_multi ? '按缺口跨站分配' : '目标 ' + p.drone_product) + ' · 保留 ' + p.drone_reserve + ' 架'
+        + (u.base.drone_rooms?.length ? ' · 今日已加速 ' + u.base.drone_rooms.join('、') : '')],
     base_clue: [u.base.clues.includes('exchange') ? '已开启交流' : '暂无开启回执',
       (['好友收取','自产收取','快速放入'].filter((_, i) => u.base.clues.includes(['friends','self','insert'][i]))).join('、') || '不自动赠送线索'],
     recruit: ['新开 ' + u.started.length + ' / ' + p.recruit_limit, '聘用 ' + u.hired.length + ' 人 · 保留 ' + p.permit_reserve + ' 张许可'],
@@ -211,9 +312,16 @@ function DailyUsage({ daily, bound }: { daily: NonNullable<Briefing['daily']>; b
     collect_credit: [!u.collected ? '暂无收取回执' : u.earned == null ? '人工确认已收' : '信用 +' + u.earned, '每日收取一次'],
     credit_shop: ['支出 ' + u.spent + ' / ' + p.credit_limit, '已购 ' + u.slots.length + ' 件 · 额度剩余 ' + Math.max(0, p.credit_limit - u.spent)],
     annihilation: ['本周 ' + u.combat.annihilation + ' / ' + p.annihilation_limit + ' 次', u.combat.week + ' 起 · 每次 1 张委托卡'],
-    expiring_medicine: ['今日 ' + u.combat.expiring_medicine + ' / 1 瓶', '临期 ≤ ' + p.expiry_hours + ' 小时 · 已恢复 ' + u.combat.restored],
-    depot_scan: [daily.materials?.source ?? '暂无读数', p.material_mode === 'modules' ? '本号模组计划' : p.material_mode === 'training' ? '本号培养计划' : '目标材料 ' + (p.material_goals?.length ?? 0) + ' 种'],
-    material_craft: ['今日 ' + u.crafted + ' / ' + p.craft_limit + ' 件', '加工支出 ' + u.craft_lmd + ' / ' + p.craft_lmd_limit + ' 龙门币'],
+    expiring_medicine: ['今日 ' + u.combat.expiring_medicine + ' / ' + (p.growth_sanity ? (p.growth_medicine_limit ?? 1) : 1) + ' 瓶',
+      '临期 ≤ ' + p.expiry_hours + ' 小时 · 已恢复 ' + u.combat.restored + ' 理智'],
+    depot_scan: [daily.materials?.source ?? '暂无读数', p.material_mode === 'growth' ? '本号培养总预算' : p.material_mode === 'modules' ? '本号模组计划' : p.material_mode === 'training' ? '本号培养计划' : '目标材料 ' + (p.material_goals?.length ?? 0) + ' 种'],
+    material_craft: ['今日 ' + u.crafted + ' / ' + p.craft_limit + ' 批', '加工支出 ' + u.craft_lmd + ' / ' + p.craft_lmd_limit + ' 龙门币'
+      + (p.growth_karma_pad ? ' · 其中垫刀 ' + (u.padded ?? '—') + ' / ' + p.karma_pad_limit + ' 批' : '')],
+    growth_special: ['生产 ' + (u.special?.factory ?? '—') + (p.growth_factory ? ' / ' + p.growth_factory_limit : '') + ' 件',
+      '红票支出 ' + (u.special?.red ?? '—') + (p.growth_red_items?.length ? ' / ' + p.growth_red_limit : '') +
+      runs(u.special?.red_runs, p.growth_red_runs) +
+      ' · 活动币支出 ' + (u.special?.event ?? '—') + (p.growth_event_items?.length || activityShop(p) ? ' / ' + p.growth_event_limit : '') +
+      runs(u.special?.event_runs, p.growth_event_runs)],
     operator_training: ['今日 ' + u.training_steps + ' / ' + p.training_limit + ' 步', '养成支出 ' + u.training_lmd + ' / ' + p.training_lmd_limit + ' 龙门币'],
     module_training: [u.module_steps + ' / ' + p.module_limit + ' 步 · 作战 ' + u.module_runs + ' / ' + p.module_mission_runs + ' 场'
       + (u.module_prts_runs || p.module_unlock_roles.length || p.module_routes.some(r => r.mode !== 'proxy') ? ' · PRTS ' + u.module_prts_runs + ' / ' + p.module_prts_runs : ''),
@@ -233,18 +341,37 @@ function DailyUsage({ daily, bound }: { daily: NonNullable<Briefing['daily']>; b
       + (u.module_optimized_runs || p.module_optimize ? ' · 优化重试 ' + u.module_optimized_runs + ' / ' + p.module_optimize_limit + ' 次' : '')
       + (u.module_switches || u.module_failures ? ' · 作业失败 ' + u.module_failures + ' 次 · 切换 ' + u.module_switches + ' 次' : '')],
     material_farm: ['今日 ' + u.combat.material_farm + ' / ' + p.material_runs + ' 场',
-      p.material_mode === 'modules' ? '按模组目标刷取' : p.material_mode === 'training' ? '按培养目标刷取' : p.material_mode === 'demand' ? '按需刷取 · 智能选关' : '当前目标 · ' + (p.material_stage || '未选关')],
-    sanity_clear: ['今日 ' + u.combat.sanity_clear + ' / ' + p.sanity_runs + ' 场', (p.sanity_stage || '未选关') + ' · 保留 ' + p.sanity_reserve + ' 理智'],
+      materialFarmName(p, '当前目标 · ' + (p.material_stage || '未选关'), '按需刷取 · 智能选关')],
+    sanity_clear: p.growth_sanity
+      ? ['合计 ' + growthRuns + ' / ' + p.sanity_runs + ' 场', '仅按培养缺口 · 保留 ' + p.sanity_reserve + ' 理智']
+      : ['今日 ' + u.combat.sanity_clear + ' / ' + p.sanity_runs + ' 场', (p.sanity_stage || '未选关') + ' · 保留 ' + p.sanity_reserve + ' 理智'],
   }
   return <>
     <h2>日常托管 · {daily.day}</h2>
     <p className="muted-small">按区服与 UID 汇总客户端已生效回执，待核实项单列。{u?.last_at && <>最近结案 {formatTime(u.last_at)} · 含人工确认 {u.manual} 笔</>}</p>
     {u && <p className="muted-small">收菜、换班统计本班（北京时间 {u.base.period} 起），剿灭按周统计，其余按游戏日统计。今日日常作战共消耗 {u.combat.spent} 理智。</p>}
-    {daily.materials && <MaterialGaps report={daily.materials} />}
+    {daily.materials && <Suspense fallback={<p>正在读取材料缺口和开放日历…</p>}>
+      <MaterialGaps report={daily.materials} />
+    </Suspense>}
+    {p.material_mode === 'growth' && (p.material_farm || p.material_craft || p.growth_special || p.growth_auto_train) && <p className="muted-small">
+      {p.growth_resources ? '已纳入龙门币、作战记录、技巧概要及芯片。' : '总预算只补普通材料。'}
+      {openingWindow(p)}
+      {p.growth_penguin && !daily.materials?.penguin && '已启用企鹅物流选关，统计状态待核实。'}
+      {activityScope(p)}
+      {p.growth_special && '专项补缺只按实测缺口生产或兑换，每次 1 件或 1 份。'}
+      {farmsCurrency(p) && '仅在可用余额不足一份时按授权选关，每场回店核对余额。'}
+      实测库存不全会暂停备料，备齐后停止补缺。
+      {p.growth_auto_train && '已授权的养成按总预算顺序执行，每步核对材料和进度，达标即停。'}
+      {p.growth_staff && '基建换班已纳入培养计划，按心情和技能安排训练协助、' + (p.growth_multi ? '所选生产与贸易站点' : '制造站') + '和宿舍。'}
+      {incomeScope(p)}
+      {workshopScope(p)}
+      {p.growth_sanity ? '材料、红票和活动币共用每日上限，达标后保留余量。' : p.sanity_clear && '已开启的固定关卡清理智仍会执行。'}
+      {p.growth_sanity && medicineScope(p)}
+    </p>}
     {u?.module_stalled.map(task => <p key={task} className="text-warn">{task} 今日已暂停，请核对代理打法和任务进度。</p>)}
     <div className="metrics daily-usage">
       {[...dailySteps.filter(r => !r.id.startsWith('base_')), ...dailySteps.filter(r => r.id.startsWith('base_'))].map(({ id, name }) => <div className="metric-box" key={id}>
-        <span className="label">{name} · {p[id] ? '已勾选' : '未启用'}</span>
+        <span className="label">{id === 'expiring_medicine' && p.growth_sanity ? '培养缺理智时用药' : name} · {p[id] ? '已勾选' : '未启用'}</span>
         <strong>{!bound ? '未绑定 UID' : figures?.[id][0] ?? '台账读取失败'}</strong>
         {figures && <p className="muted-small">{figures[id][1]}</p>}
       </div>)}
@@ -262,6 +389,10 @@ function Daily({ data, onReview }: { data: Briefing; onReview: () => void }) {
   for (const b of batches) for (const [item, count] of Object.entries(b.drops)) drops.set(item, (drops.get(item) ?? 0) + count)
   return <>
     {data.daily && <DailyUsage daily={data.daily} bound={data.bound} />}
+    {data.bound && data.workshop && !data.daily?.materials?.workshop && !data.daily?.materials?.schedule?.workshop &&
+      <Suspense fallback={<p className="muted-small">正在读取加工回执…</p>}>
+        <GrowthWorkshop plan={data.workshop} brief />
+      </Suspense>}
     {today && <>
       <div className="card-head">
         <div><h2>日常领奖</h2>
@@ -517,7 +648,9 @@ export default function BriefingPanel({ account, overview, demo, onReview, initi
       <span className="muted-small">{data && (demo ? '演示样例' : '档案生成 ' + formatTime(data.generated_at))}</span>
     </div>
     <section className="card">
-      {tab === 3 ? <TrainingPanel key={account.id} account={account} demo={demo} />
+      {tab === 3 ? <Suspense fallback={<p role="status">正在加载常规培养…</p>}>
+            <TrainingPanel key={account.id} account={account} demo={demo} />
+          </Suspense>
         : tab === 4 ? <Suspense fallback={<p role="status">正在加载模组培养…</p>}>
             <ModulePanel key={account.id} account={account} demo={demo} initialSearch={moduleSearch} />
           </Suspense>

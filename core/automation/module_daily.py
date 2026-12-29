@@ -137,6 +137,10 @@ def _mission(s, state, page, info, job, usage, p, facts):
             chosen = (i, options[i], target)
             break
     _home(s, page)
+    if chosen and usage["module_runs"] >= p.module_mission_runs and p.growth_sanity and s.growth_binding:
+        from core.automation.growth_rest import reset
+
+        return reset(s, "已达到今日模组任务场次上限"), False
     if not chosen or usage["module_runs"] >= p.module_mission_runs:
         return "任务未完成，暂无可执行关卡或今日次数已用尽", False
     i, stage, target = chosen
@@ -159,8 +163,22 @@ def _mission(s, state, page, info, job, usage, p, facts):
     verify_detail(detail, stage)
     before, capacity = detail.sanity()
     cost = detail.cost(allow_zero=bool(nav and nav["cost"] == 0))
+    require(
+        state["limits"].get(module_jobs.key(rule), cost) == cost, "关卡理智消耗与条件演练不符。"
+    )
     if not policy.affordable(p, stage, before, cost):
+        if p.growth_sanity and p.expiring_medicine and module_jobs.key(rule) not in state["copilots"]:
+            from core.automation.battles import proxy_button
+
+            proxy_button(detail.frame, stage)
         s.home()
+        if (p.growth_sanity and s.growth_binding and 0 < cost <= p.sanity_cost_limit
+                and before < p.sanity_reserve + cost):
+            from core.automation.growth_rest import recovery
+
+            recovery(s, before, capacity, cost, source="module_mission", stage=stage, origin={
+                **facts, **info, **(s.growth_grant or {}), "mission": i,
+            })
         return "理智保留量或单场费用限制，未执行模组任务", False
     facts.update(
         kind="mission",
@@ -175,9 +193,6 @@ def _mission(s, state, page, info, job, usage, p, facts):
         **info,
     )
     facts.update(module_jobs.instructions(state, rule, p))
-    require(
-        state["limits"].get(module_jobs.key(rule), cost) == cost, "关卡理智消耗与条件演练不符。"
-    )
     selection = state["copilots"].get(module_jobs.key(rule))
     record = {}
     if selection:
@@ -280,9 +295,10 @@ def _promote(s, state, page, info, job, usage, p, facts):
     return target, True
 
 
-def execute(s):
+def execute(s, *, single=False):
     p = s.account.autopilot.daily
     day = game_date()
+    initial_count = s.verified_count if single else 0
     messages = []
     active = None
     stopping = False
@@ -336,6 +352,8 @@ def execute(s):
                     )
                 except module_advance.Advanced as step:
                     messages.append(str(step))
+                    if not step.again:
+                        break
                     if policy.snapshot(s.account, s.ledger.data_dir)["restore"]:
                         active = job["module"]
                     continue
@@ -347,7 +365,11 @@ def execute(s):
         action = _mission if any(a != b for a, b in info["progress"]) else _promote
         message, again = action(s, state, page, info, job, usage, p, facts)
         messages.append(message)
-        if not again:
+        if single and not again and s.verified_count > initial_count:
+            # A form switch has its own receipt. Preserve the stop decision through
+            # restoration so the combined queue cannot mistake it for job progress.
+            s.module_failure = True
+        if not again or single:
             if not original:
                 break
             stopping = True

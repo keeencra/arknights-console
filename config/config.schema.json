@@ -145,6 +145,50 @@
             "material_farm": false,
             "depot_scan": false,
             "material_mode": "fixed",
+            "growth_priority": 4,
+            "growth_first": "training",
+            "growth_expand": false,
+            "growth_resources": false,
+            "growth_auto_open": false,
+            "growth_activity": false,
+            "growth_penguin": false,
+            "growth_open_from": "",
+            "growth_open_until": "",
+            "growth_special": false,
+            "growth_factory": false,
+            "growth_station": 1,
+            "growth_factory_limit": 1,
+            "growth_red_items": [],
+            "growth_red_limit": 0,
+            "growth_red_reserve": 0,
+            "growth_red_stages": [],
+            "growth_red_runs": 0,
+            "growth_event_items": [],
+            "growth_event_name": "",
+            "growth_shop_name": "",
+            "growth_event_limit": 0,
+            "growth_event_reserve": 0,
+            "growth_event_price": 0,
+            "growth_event_stages": [],
+            "growth_event_runs": 0,
+            "growth_auto_train": false,
+            "growth_staff": false,
+            "growth_workshop": false,
+            "growth_chip_convert": false,
+            "growth_book_craft": false,
+            "growth_karma": false,
+            "growth_karma_shifts": false,
+            "growth_dorms": false,
+            "growth_karma_pad": false,
+            "karma_pad_limit": 0,
+            "karma_pad_reserves": {},
+            "growth_income": false,
+            "growth_multi": false,
+            "growth_factories": [],
+            "growth_trades": [],
+            "growth_products": [],
+            "growth_production_limit": 0,
+            "growth_gold_reserve": 0,
             "material_craft": false,
             "craft_limit": 1,
             "craft_lmd_limit": 0,
@@ -262,6 +306,10 @@
             "material_stage": "",
             "material_runs": 1,
             "sanity_clear": false,
+            "growth_sanity": false,
+            "growth_medicine_limit": 1,
+            "growth_medicine_fallback": false,
+            "growth_days": 2,
             "sanity_stage": "",
             "sanity_runs": 10,
             "sanity_reserve": 0,
@@ -765,10 +813,341 @@
             "fixed",
             "demand",
             "training",
-            "modules"
+            "modules",
+            "growth"
           ],
           "title": "Material Mode",
           "type": "string"
+        },
+        "growth_priority": {
+          "default": 4,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Growth Priority",
+          "type": "integer"
+        },
+        "growth_first": {
+          "default": "training",
+          "enum": [
+            "training",
+            "modules"
+          ],
+          "title": "Growth First",
+          "type": "string"
+        },
+        "growth_expand": {
+          "default": false,
+          "title": "Growth Expand",
+          "type": "boolean"
+        },
+        "growth_resources": {
+          "default": false,
+          "title": "Growth Resources",
+          "type": "boolean"
+        },
+        "growth_auto_open": {
+          "default": false,
+          "title": "Growth Auto Open",
+          "type": "boolean"
+        },
+        "growth_activity": {
+          "default": false,
+          "title": "Growth Activity",
+          "type": "boolean"
+        },
+        "growth_penguin": {
+          "default": false,
+          "title": "Growth Penguin",
+          "type": "boolean"
+        },
+        "growth_open_from": {
+          "default": "",
+          "title": "Growth Open From",
+          "type": "string"
+        },
+        "growth_open_until": {
+          "default": "",
+          "title": "Growth Open Until",
+          "type": "string"
+        },
+        "growth_special": {
+          "default": false,
+          "title": "Growth Special",
+          "type": "boolean"
+        },
+        "growth_factory": {
+          "default": false,
+          "title": "Growth Factory",
+          "type": "boolean"
+        },
+        "growth_station": {
+          "default": 1,
+          "maximum": 9,
+          "minimum": 1,
+          "title": "Growth Station",
+          "type": "integer"
+        },
+        "growth_factory_limit": {
+          "default": 1,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Growth Factory Limit",
+          "type": "integer"
+        },
+        "growth_red_items": {
+          "default": [],
+          "items": {
+            "enum": [
+              "芯片助剂",
+              "模组数据块"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Growth Red Items",
+          "type": "array"
+        },
+        "growth_red_limit": {
+          "default": 0,
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Growth Red Limit",
+          "type": "integer"
+        },
+        "growth_red_reserve": {
+          "default": 0,
+          "maximum": 9999999,
+          "minimum": 0,
+          "title": "Growth Red Reserve",
+          "type": "integer"
+        },
+        "growth_red_stages": {
+          "default": [],
+          "items": {
+            "enum": [
+              "AP-1",
+              "AP-2",
+              "AP-3",
+              "AP-4",
+              "AP-5"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Growth Red Stages",
+          "type": "array"
+        },
+        "growth_red_runs": {
+          "default": 0,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Growth Red Runs",
+          "type": "integer"
+        },
+        "growth_event_items": {
+          "default": [],
+          "items": {
+            "enum": [
+              "芯片助剂",
+              "模组数据块",
+              "数据增补条",
+              "数据增补仪"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Growth Event Items",
+          "type": "array"
+        },
+        "growth_event_name": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Growth Event Name",
+          "type": "string"
+        },
+        "growth_shop_name": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Growth Shop Name",
+          "type": "string"
+        },
+        "growth_event_limit": {
+          "default": 0,
+          "maximum": 999999,
+          "minimum": 0,
+          "title": "Growth Event Limit",
+          "type": "integer"
+        },
+        "growth_event_reserve": {
+          "default": 0,
+          "maximum": 9999999,
+          "minimum": 0,
+          "title": "Growth Event Reserve",
+          "type": "integer"
+        },
+        "growth_event_price": {
+          "default": 0,
+          "maximum": 50000,
+          "minimum": 0,
+          "title": "Growth Event Price",
+          "type": "integer"
+        },
+        "growth_event_stages": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GrowthEventStage"
+          },
+          "maxItems": 12,
+          "title": "Growth Event Stages",
+          "type": "array"
+        },
+        "growth_event_runs": {
+          "default": 0,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Growth Event Runs",
+          "type": "integer"
+        },
+        "growth_auto_train": {
+          "default": false,
+          "title": "Growth Auto Train",
+          "type": "boolean"
+        },
+        "growth_staff": {
+          "default": false,
+          "title": "Growth Staff",
+          "type": "boolean"
+        },
+        "growth_workshop": {
+          "default": false,
+          "title": "Growth Workshop",
+          "type": "boolean"
+        },
+        "growth_chip_convert": {
+          "default": false,
+          "title": "Growth Chip Convert",
+          "type": "boolean"
+        },
+        "growth_book_craft": {
+          "default": false,
+          "title": "Growth Book Craft",
+          "type": "boolean"
+        },
+        "growth_karma": {
+          "default": false,
+          "title": "Growth Karma",
+          "type": "boolean"
+        },
+        "growth_karma_shifts": {
+          "default": false,
+          "title": "Growth Karma Shifts",
+          "type": "boolean"
+        },
+        "growth_dorms": {
+          "default": false,
+          "title": "Growth Dorms",
+          "type": "boolean"
+        },
+        "growth_karma_pad": {
+          "default": false,
+          "title": "Growth Karma Pad",
+          "type": "boolean"
+        },
+        "karma_pad_limit": {
+          "default": 0,
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Karma Pad Limit",
+          "type": "integer"
+        },
+        "karma_pad_reserves": {
+          "additionalProperties": {
+            "maximum": 999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "propertyNames": {
+            "enum": [
+              "碳",
+              "碳素",
+              "碳素组",
+              "基础加固建材",
+              "进阶加固建材",
+              "高级加固建材",
+              "源岩",
+              "代糖",
+              "酯原料",
+              "异铁碎片",
+              "双酮",
+              "破损装置",
+              "固源岩",
+              "糖",
+              "聚酸酯",
+              "异铁",
+              "酮凝集",
+              "装置"
+            ]
+          },
+          "title": "Karma Pad Reserves",
+          "type": "object"
+        },
+        "growth_income": {
+          "default": false,
+          "title": "Growth Income",
+          "type": "boolean"
+        },
+        "growth_multi": {
+          "default": false,
+          "title": "Growth Multi",
+          "type": "boolean"
+        },
+        "growth_factories": {
+          "items": {
+            "maximum": 9,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 9,
+          "title": "Growth Factories",
+          "type": "array"
+        },
+        "growth_trades": {
+          "items": {
+            "maximum": 9,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 9,
+          "title": "Growth Trades",
+          "type": "array"
+        },
+        "growth_products": {
+          "items": {
+            "enum": [
+              "赤金",
+              "基础作战记录",
+              "初级作战记录",
+              "中级作战记录"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Growth Products",
+          "type": "array"
+        },
+        "growth_production_limit": {
+          "default": 0,
+          "maximum": 99,
+          "minimum": 0,
+          "title": "Growth Production Limit",
+          "type": "integer"
+        },
+        "growth_gold_reserve": {
+          "default": 0,
+          "maximum": 999999,
+          "minimum": 0,
+          "title": "Growth Gold Reserve",
+          "type": "integer"
         },
         "material_craft": {
           "default": false,
@@ -1534,6 +1913,30 @@
           "title": "Sanity Clear",
           "type": "boolean"
         },
+        "growth_sanity": {
+          "default": false,
+          "title": "Growth Sanity",
+          "type": "boolean"
+        },
+        "growth_medicine_limit": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Growth Medicine Limit",
+          "type": "integer"
+        },
+        "growth_medicine_fallback": {
+          "default": false,
+          "title": "Growth Medicine Fallback",
+          "type": "boolean"
+        },
+        "growth_days": {
+          "default": 2,
+          "maximum": 7,
+          "minimum": 1,
+          "title": "Growth Days",
+          "type": "integer"
+        },
         "sanity_stage": {
           "default": "",
           "title": "Sanity Stage",
@@ -1687,6 +2090,37 @@
         }
       },
       "title": "EventRotationPolicy",
+      "type": "object"
+    },
+    "GrowthEventStage": {
+      "additionalProperties": false,
+      "description": "One explicitly authorized normal stage in the named event.",
+      "properties": {
+        "stage": {
+          "pattern": "^[A-Z][A-Z0-9]{0,7}-[1-9][0-9]{0,2}$",
+          "title": "Stage",
+          "type": "string"
+        },
+        "cost": {
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Cost",
+          "type": "integer"
+        },
+        "gain": {
+          "description": "Estimated event currency per run for ranking only.",
+          "maximum": 9999,
+          "minimum": 1,
+          "title": "Gain",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stage",
+        "cost",
+        "gain"
+      ],
+      "title": "GrowthEventStage",
       "type": "object"
     },
     "MaterialGoal": {

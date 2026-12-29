@@ -79,7 +79,7 @@ export function BatchControls({ enabled, onToggle, value, change, disabled }: {
         onChange={e => change({ ...value, scan_event: e.target.checked })} />首轮查看活动任务和蚀刻章，不领取奖励</label>
       <p className="muted-small">每轮每号最多执行一项，兑换清单只执行一次。保全每次需 2 张代理卡，补货填 0 即关闭。缺少排序依据时按原顺序推图。{value.strategy === 'progress' && '进度优先会跳过普通任务已完成或详情明确已通关的关卡。'}
         {value.strategy !== 'ordered' && '保全重置前 24 小时优先复核报酬。'}
-        每批每项日常最多检查一次。含作战和领奖全部执行至少需要 {dailySteps.length + rewards.length} 轮。每场战斗单独占用提交额度。</p>
+        每批每项日常最多检查一次。含作战和领奖全部独立执行至少需要 {dailySteps.length + rewards.length} 轮。按总预算培养时，干员和模组合并为一项。每场战斗单独占用提交额度。</p>
       {value.farm_limit > 0 && <p className="note-line text-warn">补货消耗理智。仅限演练时已核实三星的普通关，每次作战后需更新仓库才能继续补货。</p>}
       </>}
       {!validBatch(value) && <p role="alert" className="text-warn">请填写范围内的整数。{fields.map(([, label, min, max]) => label + ' ' + min + '–' + max).join('，')}</p>}

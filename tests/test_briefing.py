@@ -213,6 +213,14 @@ def test_demo_briefing_never_reads_account_files(config, monkeypatch):
 
 
 def test_offline_check_and_sharing_avoid_device_and_identity(config, tmp_path, monkeypatch):
+    # An uncached platform.system() can spawn 'ver' on Windows. Supply only
+    # the diagnostic's OS fields and keep the process/network guards active.
+    platform = Mock(spec=["system", "release", "machine", "python_version"])
+    platform.system.return_value = "Windows"
+    platform.release.return_value = "11"
+    platform.machine.return_value = "AMD64"
+    platform.python_version.return_value = "3.12.0"
+    monkeypatch.setattr("core.services.onboarding.platform", platform)
     config.accounts[0].id = "synthetic-identifier"
     config.accounts[0].name = "synthetic-display"
     probe = Mock(return_value=None)
@@ -224,6 +232,7 @@ def test_offline_check_and_sharing_avoid_device_and_identity(config, tmp_path, m
     ) as client:
         client.get("/api/doctor").raise_for_status()
         text = client.get("/api/onboarding/diagnostic").json()["text"]
+        assert "OS: Windows 11 (AMD64)" in text
         assert "synthetic-" not in text and "beta" not in text and str(tmp_path) not in text
         network.assert_not_called()
         probe.assert_not_called()

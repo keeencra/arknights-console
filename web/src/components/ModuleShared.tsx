@@ -1,5 +1,23 @@
 import './modules.css'
 
+export function DeadlineField({ name, value, disabled, onChange }: {
+  name: string; value?: string | null; disabled?: boolean; onChange: (value: string | null) => void
+}) {
+  return <div className="target-deadline">
+    <label>截止时间（北京时间，选填）
+      <input className="input" type="datetime-local" step={60} max="9999-12-31T23:59"
+        aria-label={name + ' 截止时间（北京时间）'} disabled={disabled} value={value?.slice(0, 16) ?? ''}
+        onChange={e => onChange(e.target.value || null)} />
+    </label>
+    <button type="button" className="btn btn-sm" aria-label={name + ' 清空截止时间'}
+      disabled={disabled || !value} onClick={() => onChange(null)}>清空</button>
+  </div>
+}
+
+export function DeadlineHint() {
+  return <p className="muted-small">先按 P1 至 P4 分配。同档截止时间早的优先，未设截止的排在同档最后。时间相同或都未设置时，沿用同档偏好和手动顺序。逾期后仍按已有授权继续。</p>
+}
+
 export type Material = {
   id: string; name: string; required: number; available: number | null; gap: number | null
 }

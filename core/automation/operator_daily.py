@@ -1,7 +1,9 @@
 """Execute only the next authorized training step and verify it before leaving the operator."""
 
 import re
+from datetime import timedelta
 
+from core.automation import growth_rest, rotation
 from core.automation import operator_policy as policy
 from core.automation.daily_screen import NUMBER, DailyScreen
 from core.automation.ledger import game_label
@@ -29,6 +31,53 @@ RESULTS = {
     "mastery": {"训练中", "专精训练中"},
     "finish": {"专精成功", "专精等级提升"},
 }
+IDLE = {"训练位空闲", "选择受训干员", "添加受训干员"}
+TRAINING = RESULTS["mastery"] | {"受训中"}
+FINISHED = {"训练完成", "专精训练完成"}
+
+
+def _running(page):
+    return (
+        sum(t in TRAINING for t, _, _ in page.words) == 1
+        and not any(t in page.text for t in IDLE | FINISHED | BUTTONS["finish"])
+    )
+
+
+def _clocks(page):
+    return [row for row in page.words if re.search(r"[0-9]:[0-9]", row[0])]
+
+
+def _countdown(page):
+    """Only one complete running timer may determine a return time."""
+    clocks = _clocks(page)
+    if len(clocks) != 1 or clocks[0] not in page.inside(BODY):
+        return None
+    text, x, y = clocks[0]
+    if text[0].isdigit():
+        labels = [t for t, a, b in page.words if 0 < x - a <= 210 and abs(y - b) <= 16]
+        if labels and labels not in (["剩余时间"], ["剩余时间:"]):
+            return None
+    match = re.fullmatch(r"(?:剩余时间:?)?([0-9]{1,2}):([0-5][0-9]):([0-5][0-9])", text)
+    if not match:
+        return None
+    hours, minutes, seconds = map(int, match.groups())
+    return hours * 3600 + minutes * 60 + seconds or None
+
+
+def _observe_room(s, status, seconds=None, job=None, observed=None):
+    if s.account.autopilot.daily.growth_sanity and s.growth_binding:
+        observe = getattr(s.ledger, "observe_growth_room", None)
+        if callable(observe):
+            require(not s.pending, "有待核实操作，暂停登记训练室状态。")
+            trainee = [job["operator"], job["slot"], job["to"]] if job else None
+            observe(s.account, "training", 0, status, seconds=seconds, trainee=trainee, observed=observed)
+
+
+def _recheck(s, observed, seconds, reason):
+    # Navigation and receipt verification may have taken part of the countdown.
+    due = observed + timedelta(seconds=seconds)
+    due = max(due, rotation.utc_now() + timedelta(seconds=1))
+    return growth_rest._schedule(s, due, reason + "，倒计时结束后复查训练室")
 
 
 class UnitPage(DailyScreen):
@@ -162,16 +211,31 @@ def _room(s, home, job):
     room.safe()
     room.label({"训练室"}, HEADER)
     if job["kind"] == "finish":
+        if _running(room) and not any(t == game_label(job["name"]) for t, _, _ in room.words):
+            # Occupancy alone cannot identify the trainee or complete a paid mastery.
+            return room, "occupied"
         room.unit(job)
         require(room.field(FULL, "目标专精", "训练目标") == job["to"], "训练中的专精目标不符。")
-        if any(t in RESULTS["mastery"] for t, _, _ in room.words):
-            room.label(RESULTS["mastery"], FULL)
-            return room, True
-        room.label({"训练完成", "专精训练完成"}, FULL)
+        if _running(room):
+            return room, "paid"
+        require(not any(t in room.text for t in TRAINING | IDLE) and not _clocks(room),
+                "专精训练状态冲突，暂停结训。")
+        room.label(FINISHED, FULL)
         return room, False
-    if any(x in room.text for x in ("训练中", "训练完成", "受训中", "已进驻")):
-        return room, True
-    picker = _tap(s, room, room.label({"训练位空闲", "选择受训干员", "添加受训干员"}, BODY))
+    helper = getattr(s, "growth_assistant", None)
+    if helper and helper["trainee"] != job["name"]:
+        helper = None
+    if (any(x in room.text for x in TRAINING | FINISHED | BUTTONS["finish"])
+            or "已进驻" in room.text and not helper
+            or _clocks(room)):
+        return room, "occupied"
+    point = room.label(IDLE, BODY)
+    if helper:
+        from core.automation.staff_live import check_assistant
+
+        check_assistant(room, helper)
+    _observe_room(s, "idle")
+    picker = _tap(s, room, point)
     selection = _select(s, picker, job, trainee=True)
     selection.safe()
     selection.label({game_label(job["name"])}, FULL)
@@ -278,7 +342,7 @@ def _bill(page, job, state, day):
     return facts
 
 
-def execute(s: LiveSession):
+def execute(s: LiveSession, *, single=False):
     p, day = s.account.autopilot.daily, game_date()
     messages = []
     while s.remaining and not s.finish_requested():
@@ -298,8 +362,19 @@ def execute(s: LiveSession):
         target, kind = policy.title(job), job["kind"]
         page, busy = _open(s, state["templates"], job)
         if busy:
+            observed = rotation.utc_now()
+            running = _running(page)
+            seconds = _countdown(page) if running else None
             _home(s, page)
-            messages.append("训练室正在使用，未替换受训干员")
+            reason = "目标专精仍在训练" if busy == "paid" else "训练室正在使用，未替换受训干员"
+            if running:
+                _observe_room(s, "busy", seconds, job if busy == "paid" else None, observed)
+            if p.growth_sanity and s.growth_binding:
+                if seconds:
+                    reason = _recheck(s, observed, seconds, reason)
+                elif busy == "paid":
+                    reason = growth_rest.reset(s, reason + "，倒计时待核实")
+            messages.append(reason)
             break
         facts = _bill(page, job, state, day)
         require(
@@ -319,14 +394,23 @@ def execute(s: LiveSession):
             evidence["xp"] = result.field(FULL, r"(?:当前经验|EXP)", "升级后经验")
         if kind == "mastery":
             require(result.field(FULL, "目标专精", "训练目标") == job["to"], "专精目标不符。")
-            result.single(FULL, r"(?:剩余时间)?[0-9]{1,2}:[0-5][0-9]:[0-5][0-9]", "训练倒计时")
+            observed = rotation.utc_now()
+            seconds = _countdown(result)
+            require(_running(result) and seconds, "未能唯一核实训练倒计时。")
+            evidence["training_seconds"] = seconds
             evidence["in_training"] = True
         if kind == "finish":
             evidence["complete"] = True
         _home(s, result)
         evidence["home"] = True
         s.verified(evidence)
+        if kind == "mastery" and p.growth_sanity and s.growth_binding:
+            _observe_room(s, "busy", seconds, job, observed)
+            messages.append(_recheck(s, observed, seconds, target))
+            break
+        if kind == "finish":
+            _observe_room(s, "idle")
         messages.append(target)
-        if kind in ("mastery", "finish"):
+        if single or kind in ("mastery", "finish"):
             break
     return "，".join(messages) or "本轮养成额度已用尽。"

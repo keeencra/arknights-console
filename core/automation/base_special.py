@@ -163,6 +163,14 @@ def amount(page):
     )
 
 
+def drone_button(page):
+    button = page.control("DroneConfirm")
+    x, y = (round(v / page.scale) for v in button)
+    r, g, b = ImageStat.Stat(page.rgb.crop((x - 55, y - 18, x + 55, y + 18))).mean
+    require(b > r + 45 and g > r + 25, "无人机确认按钮未激活。")
+    return button
+
+
 def drone(base):
     product = base.policy.drone_product
     before, capacity = base.drones
@@ -202,10 +210,7 @@ def drone(base):
         page.control(PRODUCTS[product])
         base.leave(return_map(base, page).frame.image)
         return "无法在授权额度内设置无人机数量，已取消。"
-    button = page.control("DroneConfirm")
-    x, y = (round(v / page.scale) for v in button)
-    r, g, b = ImageStat.Stat(page.rgb.crop((x - 55, y - 18, x + 55, y + 18))).mean
-    require(b > r + 45 and g > r + 25, "无人机确认按钮未激活。")
+    button = drone_button(page)
     base.claim("accelerate", product, {"before": before, "cost": count})
     page = tap(base, page, button, wait=3.5)
     page.control(PRODUCTS[product])
