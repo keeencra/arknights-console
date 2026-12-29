@@ -45,6 +45,7 @@ def screen(*labels):
 def fake(monkeypatch: pytest.MonkeyPatch) -> Mock:
     deps = Mock()
     deps.probe.return_value.returncode = 0
+    deps.probe.return_value.stdout = b"DONE\r\n"
     deps.launch.return_value.poll.return_value = 0
     deps.adapter.return_value.is_connected.return_value = True
     deps.adapter.return_value.bound_serial.return_value = "fake-serial"

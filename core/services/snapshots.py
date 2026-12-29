@@ -28,7 +28,34 @@ ALLOWED = re.compile(
 )
 
 
+def _io_root(root: Path) -> Path:
+    """Use long Windows paths for snapshot I/O without shortening entry names."""
+    if os.name != "nt":
+        return root
+    path = str(root.resolve())
+    if path.startswith(("\\\\?\\", "\\\\.\\")):
+        return Path(path)
+    if path.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + path[2:])
+    return Path("\\\\?\\" + path)
+
+
+def _extraction_folder(root: Path, names) -> Path:
+    # mkdtemp uses a three-character prefix and an eight-character suffix.
+    # Count UTF-16 code units as non-BMP characters occupy two on Windows.
+    if os.name == "nt":
+        parent = root.absolute() / "recovered" / ("x" * 11)
+        for name in names:
+            path = parent / name
+            if (len(str(path).encode("utf-16-le")) >= 520
+                    or len(str(path.parent).encode("utf-16-le")) >= 496):
+                root = _io_root(root)
+                break
+    return _checked(root, "recovered")
+
+
 def _current(config: AppConfig, root: Path) -> dict[str, bytes]:
+    root = _io_root(root)
     names = ["state/operations.json"]
     for account in config.accounts:
         names.append(plan_file(account))
@@ -57,7 +84,7 @@ def _current(config: AppConfig, root: Path) -> dict[str, bytes]:
 
 
 def list_snapshots(root: Path) -> list[dict]:
-    folder = _checked(root, "snapshots")
+    folder = _checked(_io_root(root), "snapshots")
     if not folder.exists():
         return []
     result = []
@@ -81,7 +108,7 @@ def create_snapshot(config: AppConfig, root: Path) -> str:
     encoded = {key: base64.b64encode(data).decode("ascii") for key, data in files.items()}
     raw = json.dumps({"version": 1, "time": stamp, "files": encoded}, sort_keys=True).encode()
     key = stamp + "-" + hashlib.sha256(raw).hexdigest()
-    folder = _checked(root, "snapshots")
+    folder = _checked(_io_root(root), "snapshots")
     folder.mkdir(exist_ok=True, parents=True)
     fd, name = tempfile.mkstemp(dir=folder)
     try:
@@ -98,7 +125,7 @@ def create_snapshot(config: AppConfig, root: Path) -> str:
 def _verified(root: Path, key: str) -> dict[str, bytes]:
     if not SNAPSHOT.fullmatch(key):
         raise ValueError("无效快照标识")
-    path = _checked(root, "snapshots/" + key + ".json")
+    path = _checked(_io_root(root), "snapshots/" + key + ".json")
     if not path.is_file() or path.stat().st_size > MAX_SIZE * 2:
         raise ValueError("文件缺失或过大")
     raw = path.read_bytes()
@@ -147,7 +174,7 @@ def compare_snapshot(config: AppConfig, root: Path, key: str) -> list[dict]:
 
 def extract_snapshot(root: Path, key: str) -> str:
     files = _verified(root, key)
-    folder = _checked(root, "recovered")
+    folder = _extraction_folder(root, files)
     folder.mkdir(exist_ok=True, parents=True)
     # Keep the final component as short as the staging directory. Renaming
     # a tree can otherwise silently push its children past Windows MAX_PATH.

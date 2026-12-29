@@ -60,6 +60,10 @@ def build_live_overview(
     config_path: Path | None = None,
     work_root: Path | None = None,
 ) -> dict[str, Any]:
+    # The ledger imports resolve_account_dir while registering policies.
+    # Only the dashboard needs Skland, whose write guard imports the ledger.
+    from core.services import shift_brief
+
     current = now or datetime.now(UTC)
     accounts_payload: list[dict[str, Any]] = []
 
@@ -89,6 +93,7 @@ def build_live_overview(
                 "id": acc.id,
                 "name": acc.name,
                 "server": acc.server.value,
+                "shift": shift_brief.summarize(acc, data_dir, current),
                 "box": snapshot["box"],
                 "depot": snapshot["depot"],
                 "pulls": estimate_pulls(stock),

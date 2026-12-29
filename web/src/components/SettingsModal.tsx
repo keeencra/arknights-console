@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AccountConfigItem, AppConfigPayload, GrowthDraft } from '../types'
 import { RewardSettings, rewardError } from './RewardSettings'
 import DailySettings, { dailyError } from './DailySettings'
@@ -10,7 +10,18 @@ interface Props {
   accountId?: string
   budgetDraft?: GrowthDraft
   onClose: () => void
-  onSaved: () => void
+  onSaved: (firstAccount?: string) => void
+}
+
+function SettingsFrame({ children, close, saving }: { children: ReactNode; close: () => void; saving?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return <dialog className="settings-frame" aria-label="设置向导" ref={ref}
+    onCancel={e => { e.preventDefault(); if (!saving) close() }}>{children}</dialog>
 }
 
 function defaultPrimaryAccount(): AccountConfigItem {
@@ -192,14 +203,14 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
 
   if (!open) return null
   if (!cfg) return (
-    <div className="modal-backdrop">
+    <SettingsFrame close={onClose}>
       <div className="modal">
         <div className="plan-row">
           <span role="status">{err ?? '正在读取设置…'}</span>
           <button className="btn" onClick={onClose}>关闭</button>
         </div>
       </div>
-    </div>
+    </SettingsFrame>
   )
 
   const primaryIndex = Math.max(0, cfg.accounts.findIndex(a => a.id === editing))
@@ -282,7 +293,10 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
         setErr(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail))
         return
       }
-      onSaved()
+      const first = cfg.demo_mode && edited.size
+        ? normalizedAccounts.find(a => a.id === primary.id && a.enabled && !a.archived)
+          ?? normalizedAccounts.find(a => a.enabled && !a.archived) : undefined
+      onSaved(first?.id)
       onClose()
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -292,24 +306,22 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
   }
 
   return (
-    <div className="modal-backdrop">
+    <SettingsFrame close={onClose} saving={saving}>
       <div className="modal">
         <div className="card-head">
           <div>
-            <h2>设置向导 · 账号与安全护栏</h2>
+            <h2>设置向导</h2>
             <p className="muted-small">
-              各账号独立绑定 MAA、设备和 UID。保存时会备份原配置。
+              先填账号名、服务器和本号的 MAA 目录，保存后导入本地档案。保存时备份原配置。
             </p>
           </div>
-          <button className="btn btn-sm" onClick={onClose}>
+          <button className="btn btn-sm" disabled={saving} onClick={onClose}>
             关闭
           </button>
         </div>
 
-        {err && <div className="alert" role="alert">{err}</div>}
-
         <div className="panel" style={{ marginTop: 12 }}>
-          <h3>全局安全护栏</h3>
+          <h3>安全设置 · 所有账号</h3>
           <label className="check-row">
             <input
               type="checkbox"
@@ -354,7 +366,7 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
 
         <div className="panel" style={{ marginTop: 12 }}>
           <div className="card-head">
-            <h3>账号与 MAA / 模拟器连接</h3>
+            <h3>账号与 MAA</h3>
             {cfg.accounts.length > 0 && <div className="toolbar">
               <select className="input" aria-label="编辑账号" value={primary.id} onChange={e => setEditing(e.target.value)}>
                 {cfg.accounts.map(a => <option value={a.id} key={a.id}>{a.name} · {a.id}{a.archived ? '（归档）' : !a.enabled ? '（停用）' : ''}</option>)}
@@ -369,7 +381,7 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
             启用此账号 · {primary.id}（停用保留档案，重新启用需重新加入演练）
           </label>
           {cfg.demo_mode && <p className="muted-small">填写账号并保存后退出样例模式。仅修改全局设置不会创建账号。</p>}
-          <div className="form-grid">
+          <div className="form-grid basic-account">
             <label className="field">
               <span className="label">账号展示名称</span>
               <input
@@ -403,6 +415,10 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
                 onChange={(e) => updatePrimary({ maa_dir: e.target.value })}
               />
             </label>
+          </div>
+          <details className="setup-fold" key={'source-' + primary.id} open={!!(primary.maa_profile || primary.maa_export_dir)}>
+            <summary>指定 MAA 配置或导出目录 <small>可选</small></summary>
+            <div className="form-grid">
             <label className="field">
               <span className="label">MAA 配置名称（默认使用当前配置）</span>
               <input className="input" value={primary.maa_profile ?? ''}
@@ -417,6 +433,11 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
                 onChange={(e) => updatePrimary({ maa_export_dir: e.target.value })}
               />
             </label>
+            </div>
+          </details>
+          <details className="setup-fold" key={'device-' + primary.id} open={!!err}>
+            <summary>绑定游戏 UID 与模拟器 <small>{primary.autopilot.expected_uid ? '已填写 UID' : '实机同步时设置'}</small></summary>
+            <div className="form-grid">
             <label className="field">
               <span className="label">模拟器类型</span>
               <select
@@ -484,6 +505,15 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
                 })}
               />
             </label>
+          </div>
+          <p className="muted-small">
+            实机同步支持中文官服和 B 服，需 Windows 简体中文 OCR。请填写独立设备的 ADB 地址与当前账号 UID。
+            请按设备实际分辨率填写宽高。保存设置不会操作设备。
+          </p>
+
+          </details>
+          <details className="setup-fold" key={'strategy-' + primary.id} open={!!err || budgetDraft?.accountId === primary.id}>
+            <summary>{__LOCAL_EDITION__ ? '日常策略与演练' : '日常策略与托管'} <small>{primary.autopilot.enabled ? '已加入' : '未加入'}</small></summary>
             <label className="check-row">
               <input
                 type="checkbox"
@@ -495,12 +525,6 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
               />
               将此账号加入策略演练
             </label>
-          </div>
-          <p className="muted-small">
-            实机同步支持中文官服和 B 服，需 Windows 简体中文 OCR。请填写独立设备的 ADB 地址与当前账号 UID。
-            请按设备实际分辨率填写宽高。保存设置不会操作设备。
-          </p>
-
           <RotationAccount account={primary} update={updatePrimary} />
           <DailySettings key={primary.id} policy={primary.autopilot.daily}
             shopEnabled={independentShop(primary.autopilot)}
@@ -513,6 +537,9 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
 
           <RewardSettings account={primary} update={autopilot => updatePrimary({ autopilot })} />
 
+          </details>
+          <details className="setup-fold" key={'card-' + primary.id}>
+            <summary>月卡核实 <small>{primary.monthly_card.enabled ? '已开启' : '未开启'}</small></summary>
           <div className="form-checks" style={{ marginTop: 10 }}>
             <label className="check-row">
               <input
@@ -565,8 +592,11 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
               </>
             )}
           </div>
+          </details>
         </div>
 
+        <details className="setup-fold setup-global" open={!!err}>
+          <summary>{__LOCAL_EDITION__ ? '轮换时间与采集演练' : '轮换时间、通知与采集'} <small>所有账号</small></summary>
         <RotationSchedule value={cfg.rotation} change={rotation => setCfg({ ...cfg, rotation })} />
         {!__LOCAL_EDITION__ && <div className="panel" style={{ marginTop: 12 }}>
           <h3>托管通知</h3>
@@ -614,7 +644,7 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
             </label>
           </div>
           <p className="muted-small">
-            保存设置不会创建或删除任务。请在「常驻运营」预览并确认。沙盒仅保存模拟记录，Windows 任务只定时采集数据。
+            保存设置不会创建或删除任务。请在「基建 → 排班与设施」预览并确认。沙盒仅保存模拟记录，Windows 任务只定时采集数据。
           </p>
           <p className="note-line">
             <span className="text-warn">切换目标、停用管理或修改前缀不会删除已有的 Windows 任务。如需删除，请先用原设置预览并清除。</span>
@@ -622,8 +652,11 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
           </>}
         </div>
 
+        </details>
+
         <div className="modal-footer">
-          <button className="btn" onClick={onClose}>
+          {err && <div className="alert" role="alert">{err}</div>}
+          <button className="btn" disabled={saving} onClick={onClose}>
             取消
           </button>
           <button className="btn btn-primary" disabled={saving} onClick={() => void save()}>
@@ -631,6 +664,6 @@ export default function SettingsModal({ open, accountId, budgetDraft, onClose, o
           </button>
         </div>
       </div>
-    </div>
+    </SettingsFrame>
   )
 }

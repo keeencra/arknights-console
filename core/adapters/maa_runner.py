@@ -72,26 +72,65 @@ class MaaRunResult:
     stopped: bool = False
 
 
+def _process_image(pid: int) -> Path:
+    """Read only the Windows image path, even when WMI omits ExecutablePath."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_process = kernel.OpenProcess
+    open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    open_process.restype = wintypes.HANDLE
+    image = kernel.QueryFullProcessImageNameW
+    image.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)
+    ]
+    image.restype = wintypes.BOOL
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+    handle = open_process(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buffer))
+        if not image(handle, 0, buffer, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return Path(buffer.value)
+    finally:
+        close(handle)
+
+
 def _maa_is_running(exe: Path) -> bool:
-    """Never take over an existing instance. Unknown process paths are treated as busy."""
+    """Treat the same binary, an unknown process or an incomplete scan as busy."""
     script = (
         "$ErrorActionPreference = 'Stop'; "
-        "$instances = Get-CimInstance Win32_Process -Filter \"Name='MAA.exe'\" -ErrorAction Stop; "
-        "foreach ($p in $instances) { "
-        "if (-not $p.ExecutablePath -or $p.ExecutablePath -eq $env:ARK_CHECK_MAA_EXE) "
-        "{ exit 10 } }; exit 0"
+        "Get-CimInstance Win32_Process -Filter \"Name='MAA.exe'\" -Property ProcessId "
+        "-ErrorAction Stop | ForEach-Object { $_.ProcessId }; 'DONE'"
     )
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-        env={**os.environ, "ARK_CHECK_MAA_EXE": str(exe)},
         capture_output=True,
         check=False,
         timeout=10,
         creationflags=NO_WINDOW,
     )
-    if result.returncode not in (0, 10):
+    rows = result.stdout.splitlines()
+    if result.returncode or not rows or rows[-1] != b"DONE":
         raise OSError("无法确认 MAA 实例是否空闲，已取消本次调用")
-    return result.returncode == 10
+    for item in rows[:-1]:
+        if not item.isdigit() or len(item) > 10 or not 0 < int(item) <= 0xFFFFFFFF:
+            return True
+        try:
+            path = _process_image(int(item))
+            if not path.is_absolute() or path.name.casefold() != "maa.exe":
+                return True
+            if path == exe or path.samefile(exe):
+                return True
+        except (OSError, ValueError):
+            return True
+    return False
 
 
 def _replace_bytes(path: Path, data: bytes) -> None:

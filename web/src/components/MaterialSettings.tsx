@@ -59,7 +59,7 @@ function GrowthSanitySettings({ p, change, disabled }: {
       <p className="muted-small">材料、红票和活动币共用总上限，各项原有场次也生效。沿用上方的保留理智和单场上限。模组任务另计。</p>
       <p className="muted-small">{medicineScope(p)}在上方「理智与作战」中设置「培养缺理智时用药」。关闭联动后，独立用药需重新勾选。</p>
       {issue && issue !== multiError(p) && <p role="status" className="text-warn">{issue}</p>}
-      <p className="note-line">日常和轮换只处理本轮。要等理智恢复、关卡开放或次日额度重置，保存后到「策略演练与台账」选择「仅演练本号跨天培养」。{__LOCAL_EDITION__ ? '本地版只演练。' : '需另行确认并保持后台运行。'}</p>
+      <p className="note-line">日常和轮换只处理本轮。要等理智恢复、关卡开放或次日额度重置，保存后到「任务 → 演练与台账」选择「仅演练本号跨天培养」。{__LOCAL_EDITION__ ? '本地版只演练。' : '需另行确认并保持后台运行。'}</p>
     </> : <p className="muted-small">开启后会清空固定清理智关卡。只刷已授权的材料和兑换所需的货币，够用就停。</p>}
   </section>
 }
@@ -209,16 +209,16 @@ export function GrowthSettings({ id, p, change, disabled, spending, shopEnabled 
         ? <p className="muted-small">请先勾选{required}。基建自动换班在上方「基建日常」中设置。</p>
         : <p className="muted-small">依据本号基建布局、干员心情和技能选择训练室协助干员，安排制造站和宿舍换班。双芯片生产与技能专精仍需分别授权。</p>}
       {p.growth_staff && <p className="note-line">
-        执行时会变更实际进驻名单。{p.growth_multi
+        {__LOCAL_EDITION__ ? '仅试算班组变化。' : '执行时会变更实际进驻名单。'}{p.growth_multi
           ? '多站排产时，可调整所选制造站和贸易站的生产班组。达标后按记录核实原班组。'
           : p.full_rotation ? '允许为指定制造站调入效率更高的替补。' : '制造站仅补空位和替换心情低于 5 的干员。'}
-        换班随培养推进，不再单独执行。加工站排班需在下方「培养材料自动合成」中另行授权。
+        换班与培养一起安排。加工站排班在下方「培养材料自动合成」中单独设置。
       </p>}
     </> : <p className="muted-small">当前只补普通材料。开启资源补缺后，可选择按总预算顺序培养。</p>}
     {!p.growth_auto_train && (p.operator_training || p.module_training) &&
-      <p className="text-warn">已勾选的干员或模组养成会独立执行，不受总预算顺序限制。</p>}
-    <p className="muted-small">备齐即停止刷取、合成、生产与兑换，其他日常任务独立执行。</p>
-    {p.sanity_clear && !p.growth_sanity && <p className="text-warn">已勾选自动清理智，备齐后仍会消耗理智刷 {p.sanity_stage || '指定关卡'}。</p>}
+      <p className="text-warn">已勾选的干员或模组养成将单独安排，不受总预算顺序限制。</p>}
+    <p className="muted-small">备齐即停止刷取、合成、生产与兑换，其他日常任务单独安排。</p>
+    {p.sanity_clear && !p.growth_sanity && <p className="text-warn">已勾选自动清理智。备齐后，计划中仍包含 {p.sanity_stage || '指定关卡'}。</p>}
   </>
 }
 

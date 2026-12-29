@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -197,6 +198,21 @@ def _production(room, item):
     return result
 
 
+def main_stage_hint(stage_id):
+    """Keep a known chapter node only. This is not a first-clear receipt."""
+    if not isinstance(stage_id, str) or not re.fullmatch(r"[a-z0-9_-]{1,48}", stage_id):
+        return None
+    from core.services.module_conditions import index
+
+    try:
+        known = index()["prerequisite_stages"]
+        matches = [key for key, node in known.items()
+                   if node["kind"] == "main" and node["id"] == stage_id]
+    except (KeyError, ValueError, OSError, TypeError, AttributeError):
+        return None
+    return matches[0] if len(matches) == 1 else None
+
+
 def project(a, records, previous, now):
     official = a.server.value == "official"
     channel = r"官方服?|官服|鹰角网络|鹰角" if official else r"(b|bilibili|哔哩哔哩)(服|服务器)?"
@@ -324,6 +340,7 @@ def project(a, records, previous, now):
         **_workshop(building, name, ts),
         "chars": chars,
         "ap": pair(status.get("ap"), "current", "max"),
+        "main_stage": main_stage_hint(status.get("mainStageProgress")),
         "weekly": pair((info.get("campaign") or {}).get("reward"), "current", "total"),
         "drones": pair(building.get("labor"), "value", "maxValue"),
         "labor": {
@@ -336,33 +353,48 @@ def project(a, records, previous, now):
     }
 
 
-def attach(a, data: Path, box: dict):
-    """Fill only unknown fields of exact, recent matches. Never modify a source file."""
+def attach(a, data: Path, box: dict, *, confirmed: set[str] | None = None):
+    """Supplement unique matches in memory. Never overwrite MAA observations."""
     if not eligible(a):
         return None
     try:
         snap = read(data)["links"].get(scope(a), {}).get("snapshot")
-        if not snap or not 0 <= time.time() - snap["ts"] <= FRESH:
+        if not isinstance(snap, dict) or num(snap.get("ts")) is None or not 0 <= time.time() - snap["ts"] <= FRESH:
             return None
+        chars = rows(snap.get("chars"))
+        names = Counter(label(c.get("name")) for c in chars)
+        ids = Counter(label(c.get("id")) for c in chars)
         matched = 0
-        for c in snap["chars"]:
-            op = box.get(c["name"])
-            if not op or (op.get("char_id"), op["elite"], op["level"]) != (
-                c["id"],
-                c["elite"],
-                c["level"],
-            ):
+        for c in chars:
+            name, cid = label(c.get("name")), label(c.get("id"))
+            if not name or not cid or names[name] != 1 or ids[cid] != 1:
                 continue
-            if op.get("skill_level") is None and c["skill"] in range(1, 8):
-                op["skill_level"] = c["skill"]
-            if not op.get("skills"):
-                op["skills"] = c["masteries"]
-            if not op.get("modules") and not op.get("module"):
-                op["modules"] = c["modules"]
-            op["skland_trust"] = c["trust"]
+            op = box.get(name)
+            if not isinstance(op, dict) or not all(
+                type(c.get(k)) is int and type(op.get(k)) is int and op[k] == c[k]
+                for k in ("elite", "level")
+            ) or op.get("char_id") != cid:
+                continue
+            rank = num(c.get("skill"))
+            skills = c.get("masteries")
+            valid = isinstance(skills, list) and len(skills) <= 3 and all(num(s) in range(4) for s in skills)
+            if op.get("skill_level") is None and rank in range(1, 8):
+                op["skill_level"] = rank
+            if not op.get("skills") and valid:
+                op["skills"] = list(skills)
+            modules = c.get("modules")
+            if not op.get("modules") and not op.get("module") and isinstance(modules, dict):
+                op["modules"] = {
+                    k: v for k, v in modules.items()
+                    if isinstance(k, str) and k.startswith("uniequip_") and num(v) in range(1, 4)
+                }
+            op["skland_trust"] = num(c.get("trust"))
+            if (confirmed is not None and valid and rank in range(1, 8)
+                    and op.get("skills") == skills and op.get("skill_level") == rank):
+                confirmed.add(name)
             matched += 1
         return {"at": snap["ts"], "count": matched} if matched else None
-    except (OSError, ValueError, TypeError, KeyError, LinkError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, LinkError):
         return None
 
 

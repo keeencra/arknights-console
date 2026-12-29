@@ -4,6 +4,32 @@
   "accounts": [
     {
       "id": "demo-doctor",
+      "shift": {
+        "game_day": "2026-12-16",
+        "period": "04:00",
+        "next_period": "2026-12-16T12:00:00+08:00",
+        "status": "current",
+        "base_status": "current",
+        "base_source": "skland",
+        "at": 1797380820,
+        "base_at": 1797380700,
+        "phase": "pioneer",
+        "stage": {
+          "code": "2-1",
+          "episode": 2,
+          "battle": true
+        },
+        "control": 3,
+        "tired": 2,
+        "ap": [
+          96,
+          135
+        ],
+        "weekly": [
+          1200,
+          1800
+        ]
+      },
       "name": "Doctor_Demo（示例官服）",
       "server": "official",
       "pulls": { "available": 71, "known_tickets": 0, "orundum": 42800, "originite_prime": 68, "tickets": 0, "pulls_without_op": 71, "pulls_with_op": 91 },

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Component, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react'
 import { NoticeBar } from './components/RunMonitor'
 import Appearance from './components/Appearance'
 import Updates from './components/Updates'
@@ -6,44 +6,32 @@ import BriefingPanel from './components/BriefingPanel'
 import Notebook from './components/Notebook'
 import { AccountHandover, Assistance } from './components/Handover'
 import { ExportSource, formatTime } from './components/DataSource'
-import EventPanel from './components/EventPanel'
-import OnboardingPanel from './components/OnboardingPanel'
 import PrtsPanel from './components/PrtsPanel'
-import RoutinePanel from './components/RoutinePanel'
 import { ScheduleOverview } from './components/SchedulerPanel'
 import { stepLabel, useAutopilot } from './components/useAutopilot'
 import type { GrowthDraft, HealthResponse, OverviewResponse } from './types'
 
-import { Analytics, Board, Navigation, route, path, sections, tabs, type Tab as TabKey } from './components/Terminal'
+import { Board } from './components/Home'
+import { Analytics, Finder, Glyph, Navigation, SectionLinks, route, path, sections, tabs, type Tab as TabKey } from './components/Terminal'
 import { SklandDesk } from './components/SklandDesk'
 
+const EventPanel = lazy(() => import('./components/EventPanel'))
+const OnboardingPanel = lazy(() => import('./components/OnboardingPanel'))
+const RoutinePanel = lazy(() => import('./components/RoutinePanel'))
 const SettingsModal = lazy(() => import('./components/SettingsModal'))
 const AutopilotPanel = lazy(() => import('./components/AutopilotPanel'))
 const GrowthBudget = lazy(() => import('./components/GrowthBudget'))
 const Guides = lazy(() => import('./components/Guides'))
-const VALID_TABS = Object.keys(tabs) as TabKey[]
-const STORAGE_VISITED_KEY = 'ark_console_visited_v1'
-const STORAGE_LAST_TAB_KEY = 'ark_console_last_tab_v1'
 const ACCOUNT_KEY = 'ark_console_current_account'
+const pageLessons: Partial<Record<TabKey, string>> = {
+  onboarding: 'first', prts: 'battle', briefing: 'battle',
+  training: 'plan', modules: 'plan', growthBudget: 'plan',
+  riicDesk: 'shift', modeDesk: 'shop', autopilot: 'guard', review: 'guard',
+  overview: 'archive', recovery: 'archive',
+}
 
 function getInitialTab(): TabKey {
-  const direct = route()
-  if (direct) return direct
-  try {
-    const visited = window.localStorage.getItem(STORAGE_VISITED_KEY)
-    if (!visited) {
-      window.localStorage.setItem(STORAGE_VISITED_KEY, '1')
-      window.localStorage.setItem(STORAGE_LAST_TAB_KEY, 'onboarding')
-      return 'onboarding'
-    }
-    const saved = window.localStorage.getItem(STORAGE_LAST_TAB_KEY) as TabKey | null
-    if (saved && VALID_TABS.includes(saved)) {
-      return saved
-    }
-  } catch {
-    return 'onboarding'
-  }
-  return 'board'
+  return route() ?? 'board'
 }
 
 const MAA_STATUS_LABEL: Record<string, string> = {
@@ -54,13 +42,36 @@ const MAA_STATUS_LABEL: Record<string, string> = {
   unknown: '未知',
 }
 
+class PanelBoundary extends Component<{
+  name: string
+  children: ReactNode
+  dismiss?: () => void
+}, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <section className="card" role="alert">
+      <h2>无法打开{this.props.name}</h2>
+      <p>请确认客户端后台仍在运行。若刚更新版本，请刷新页面。刷新会清除未保存的输入。</p>
+      <div className="toolbar">
+        <button className="btn btn-primary" onClick={() => window.location.reload()}>刷新页面</button>
+        {this.props.dismiss && <button className="btn" onClick={this.props.dismiss}>关闭提示</button>}
+      </div>
+    </section>
+  }
+}
+
 export default function App() {
   const [tab, setTabState] = useState<TabKey>(() => getInitialTab())
-  const [compact, setCompact] = useState(() => {
-    try { return localStorage.getItem('ark_console_compact') === '1' } catch { return false }
-  })
+  const systemMenu = useRef<HTMLDetailsElement>(null)
+  const [moduleSearch, setModuleSearch] = useState<{ id: string; text: string } | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   const setTab = (next: TabKey) => {
     if (tab !== next || route() !== next) history.pushState(null, '', path(next))
+    if (systemMenu.current) systemMenu.current.open = false
     setTabState(next)
     window.scrollTo(0, 0)
   }
@@ -75,12 +86,23 @@ export default function App() {
   }, [])
   useEffect(() => {
     document.title = tabs[tab] + ' · 明日方舟战术终端 · Arknights Console'
-    try {
-      localStorage.setItem(STORAGE_VISITED_KEY, '1')
-      localStorage.setItem(STORAGE_LAST_TAB_KEY, tab)
-      localStorage.setItem('ark_console_compact', compact ? '1' : '0')
-    } catch { /* optional */ }
-  }, [tab, compact])
+    if (tab !== 'modules') setModuleSearch(null)
+    if (systemMenu.current) systemMenu.current.open = false
+  }, [tab])
+  useEffect(() => {
+    const close = (event: Event) => {
+      const el = systemMenu.current
+      if (el?.open && !el.contains(event.target as Node)) el.open = false
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('focusin', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('focusin', close)
+    }
+  }, [])
+  const [lesson, setLesson] = useState<{ id: string; topic: string } | null>(null)
+  useEffect(() => { if (tab !== 'tutorials') setLesson(null) }, [tab])
   const [settingsOpen, setSettingsOpen] = useState<boolean | GrowthDraft>(false)
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [overview, setOverview] = useState<OverviewResponse | null>(null)
@@ -109,6 +131,7 @@ export default function App() {
 
   const refresh = async () => {
     const id = ++refreshId.current
+    setRefreshing(true)
     try {
       setError(null)
       const [hRes, oRes] = await Promise.all([fetch('/api/health'), fetch('/api/overview')])
@@ -122,6 +145,8 @@ export default function App() {
     } catch (err) {
       if (id !== refreshId.current) return
       setError(`连接本地后端失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      if (id === refreshId.current) setRefreshing(false)
     }
   }
 
@@ -144,6 +169,7 @@ export default function App() {
       if (!res.ok || !(await res.json()).emergency_stop) throw new Error()
       // Discard health responses that were requested before the stop was acknowledged.
       refreshId.current += 1
+      setRefreshing(false)
       setHealth((prev) => prev && { ...prev, emergency_stop: true })
       if (!health) void refresh()
     } catch {
@@ -174,69 +200,66 @@ export default function App() {
   }
 
   return (
-    <div className={'shell terminal' + (compact ? ' t-compact' : '')}>
-      <header className="topbar">
-        <div className="t-brand">
+    <div className={'shell terminal game-shell' + (tab === 'board' ? ' game-home' : '')}>
+      <header className="topbar game-head">
+        <button type="button" className="t-brand" aria-label="返回首页" onClick={() => setTab('board')}>
           <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="2" d="M24 2 46 24 24 46 2 24Z" />
             <path fill="currentColor" d="m12 32 12-23 12 23-7-3-5-10-5 10zm12-7 5 9H19z"/></svg>
-          <div><h1>明日方舟战术终端</h1>
-          <p className="subtitle">
-            ARKNIGHTS CONSOLE · {health ? `v${health.version}` : '连接中...'}
-          </p></div>
-        </div>
-        <div className="actions">
-          {demo && <span className="badge badge-demo">{health?.forced_demo ? '独立演示模式' : '样例数据'}</span>}
-          {health?.read_only_mode && <span className="badge badge-safe">只读安全模式</span>}
-          {health?.emergency_stop && <span className="tag tag-error">已急停</span>}
-          {health && !health.demo_mode && !health.forced_demo && <Updates />}
-          <Appearance />
-          <button className="btn t-toggle" onClick={() => setCompact(!compact)}>{compact ? '侧栏导航' : '横向导航'}</button>
-          <button className="btn" disabled={!canConfigure} onClick={() => setSettingsOpen(true)}>
-            设置向导
+          <span><strong>明日方舟战术终端</strong>
+            <small>ARKNIGHTS CONSOLE　{health ? 'v' + health.version : '连接中'}</small></span>
+        </button>
+        {account && overview && <label className="game-account">
+          <span>{demo ? '示例账号' : '当前账号'}</span>
+          <select aria-label="当前账号" value={account.id} onChange={e => selectAccount(e.target.value)}>
+            {overview.accounts.map(a => <option key={a.id} value={a.id}>{a.name}{overview.accounts.length > 1 ? ' · ' + a.id : ''}</option>)}
+          </select></label>}
+        <div className="head-buttons">
+          <Finder open={setTab} />
+          <button type="button" className="quick" disabled={refreshing} title="刷新本地数据" aria-label="刷新数据" onClick={() => void refresh()}><Glyph name="refresh" /></button>
+          <button type="button" className="quick" disabled={!canConfigure} onClick={() => setSettingsOpen(true)} title="设置向导" aria-label="设置向导">
+            <Glyph name="settings" /><span>设置</span>
           </button>
-          <button className="btn" onClick={() => void refresh()}>
-            刷新数据
-          </button>
-          <button className="btn btn-danger" disabled={!health} onClick={() => void triggerEmergencyStop()}>
-            一键急停
-          </button>
-          <button className="btn" disabled={!health || autopilot.running} onClick={() => void shutdownBackend()}>
-            {health?.forced_demo ? '退出演示后台' : '退出后台'}
+          <details className="system-menu" ref={systemMenu} onKeyDown={e => {
+            if (e.key === 'Escape' && systemMenu.current) systemMenu.current.open = false
+          }}>
+            <summary>更多<Glyph name="expand" /></summary>
+            <div>
+              <button onClick={() => setTab('onboarding')}>账号接入</button>
+              <button onClick={() => setTab('sklandDesk')}>森空岛</button>
+              <button onClick={() => setTab('tutorials')}>使用教程</button>
+              <button onClick={() => setTab('help')}>数据与隐私</button>
+              {health && !health.demo_mode && !health.forced_demo && <Updates />}
+              <Appearance />
+              <button disabled={!health || autopilot.running} onClick={() => void shutdownBackend()}>
+                {health?.forced_demo ? '退出演示后台' : '退出后台'}
+              </button>
+            </div>
+          </details>
+          <button type="button" aria-label="一键急停" className="quick e-stop" disabled={!health} onClick={() => void triggerEmergencyStop()}>
+            <Glyph name="stop" />{health?.emergency_stop ? '已急停' : '急停'}
           </button>
         </div>
       </header>
 
       <div className="t-layout">
-      <Navigation tab={tab} open={setTab} compact={compact} />
+      <Navigation tab={tab} open={setTab} />
       <div className="t-work">
-      <div className="t-title"><h2>{tabs[tab]}</h2>
-        <div className="toolbar">
-          {tab === 'training' || tab === 'modules' || tab === 'growthDesk'
-            ? <button className="btn btn-sm" onClick={() => setTab('growthBudget')}>培养总预算</button>
-            : <button className="btn btn-sm" onClick={() => setTab('training')}>培养设置</button>}
-          <button className="btn btn-sm" onClick={() => setTab('modeDesk')}>兑换设置</button>
-          <button className="btn btn-sm" onClick={() => setTab(tab === 'riicDesk' ? 'closureGuide' : tab === 'sklandDesk' ? 'sklandGuide' : 'tutorials')}>使用教程</button>
-        </div>
+      <SectionLinks tab={tab} open={setTab} />
+      <div className="mode-line">
+        {demo && <span>{health?.forced_demo ? '独立演示' : '示例数据'}</span>}
+        {health?.read_only_mode && <span>只读模式</span>}
+        {tab === 'autopilot' ? '全部演练包含已加入账号，仅演练时不会操作游戏'
+          : tab === 'prts' && !demo ? '手动联网查询 · 本机匹配'
+          : tab === 'sklandDesk' || tab === 'sklandGuide' ? '确认授权后只读联网'
+          : tab === 'closureGuide' ? '外部网站单独打开'
+          : tab === 'onboarding' && !demo ? '实机同步需要确认'
+          : ''}
+        {account && pageLessons[tab] ? <button onClick={() => {
+          setLesson({ id: account.id, topic: pageLessons[tab]! })
+          setTab('tutorials')
+        }}>本页教程 →</button>
+          : tab !== 'board' && <button onClick={() => setTab('board')}>返回首页</button>}
       </div>
-      {account && overview && (
-        <div className="account-switch">
-          {tab === 'autopilot' ? <strong>全部演练包含所有已加入的账号，也可单独演练本号日常或领奖</strong> : (
-            <label>当前账号
-              <select className="input" value={account.id} onChange={e => selectAccount(e.target.value)}>
-                {overview.accounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.id}</option>)}
-              </select>
-            </label>
-          )}
-          <span>{tab === 'prts' && !demo ? '手动联网查询 · 本地匹配'
-            : tab === 'autopilot' ? (__LOCAL_EDITION__ ? '本地演练 · 不操作游戏' : '演练不操作游戏 · 实机需另行确认')
-            : tab === 'onboarding' ? '本地导入 · 实机同步需确认'
-            : tab === 'sklandDesk' || tab === 'sklandGuide' ? '森空岛 · 授权后只读联网'
-            : tab === 'closureGuide' ? '文件交接 · 外站单独打开'
-            : tab === 'event' || tab === 'routine' || tab === 'modeDesk' || tab === 'riicDesk' ? '本地规划 · 实机识别需设备'
-            : '本地处理'}</span>
-          {tab !== 'help' && <button className="btn btn-sm" onClick={() => setTab('help')}>查看数据来源</button>}
-        </div>
-      )}
       {autopilot.status?.monitor && <NoticeBar data={autopilot.status.monitor} name={accountName} show={day => {
         setReportTarget({ day })
         setTab('autopilot')
@@ -264,7 +287,7 @@ export default function App() {
         <p className="alert" role="alert">无法读取本地台账，请检查后台连接，避免重复操作。</p>
       )}
 
-      {demo && (
+      {demo && tab !== 'board' && (
         <p className="demo-notice" role="status">
           {health?.forced_demo
             ? <>仅展示样例，不读取或修改正式配置。要连接自己的账号，请运行 <code>start.bat</code> 并打开「设置向导」。</>
@@ -275,16 +298,22 @@ export default function App() {
       {stopError && <div className="alert" role="alert">{stopError}</div>}
       {health?.emergency_stop && (
         <div className="alert" role="status">
-          已发出急停。请等待设备操作结束，在「策略演练与台账」核对结果后再解除锁定。
+          已发出急停。请等待设备操作结束，在「任务 → 演练与台账」核对结果后再解除锁定。
         </div>
       )}
 
+      <PanelBoundary key={tab + ':' + account?.id} name={tabs[tab]}>
       {tab === 'board' && account && overview && <main className="stack">
         <Board key={account.id} account={account} overview={overview} open={setTab}
-          pending={autopilot.status?.pending.filter(p => p.account_id === account.id).length} />
-        <AccountHandover accounts={overview.accounts} selected={account.id} monitor={autopilot} demo={demo}
-          onSelect={selectAccount} onOpen={setTab} />
-        {overview.tasks && <ScheduleOverview tasks={overview.tasks} demo={demo} />}
+          pending={autopilot.unavailable ? undefined : autopilot.status?.pending.length}
+          stopped={!!health?.emergency_stop} running={autopilot.running} forcedDemo={!!health?.forced_demo}
+          readOnly={!!health?.read_only_mode}
+          configure={canConfigure ? () => setSettingsOpen(true) : undefined} />
+        {overview.accounts.length > 1 && <details className="handover-fold">
+          <summary>查看全部 {overview.accounts.length} 个账号的交接记录</summary>
+          <AccountHandover accounts={overview.accounts} selected={account.id} monitor={autopilot} demo={demo}
+            onSelect={selectAccount} onOpen={setTab} />
+        </details>}
       </main>}
       {tab === 'overview' && (
         <main className="stack">
@@ -507,7 +536,9 @@ export default function App() {
         </Suspense>}
       {account && overview && sections[tab] != null && (
         <BriefingPanel key={account.id + ':' + tab} account={account} demo={demo} overview={overview}
-          initial={sections[tab]} onReview={() => setTab('autopilot')} />
+          initial={sections[tab]} onReview={() => setTab('autopilot')} open={setTab}
+          moduleSearch={moduleSearch?.id === account.id ? moduleSearch.text : ''}
+          onModules={text => { setModuleSearch({ id: account.id, text }); setTab('modules') }} />
       )}
       {account && overview && tab === 'analytics' && <Analytics key={account.id} account={account} overview={overview} />}
       {account && overview && tab === 'sklandDesk' && <SklandDesk key={account.id + ':' + overview.generated_at}
@@ -515,6 +546,7 @@ export default function App() {
       {account && (tab === 'tutorials' || tab === 'closureGuide' || tab === 'sklandGuide') &&
         <Suspense fallback={<p role="status">正在加载使用教程…</p>}>
           <Guides key={account.server + account.id + tab + demo} id={account.id} demo={demo} tab={tab}
+            initialTopic={lesson?.id === account.id ? lesson.topic : undefined}
             account={account} open={setTab} settings={canConfigure ? () => setSettingsOpen(true) : undefined} />
         </Suspense>}
       {(tab === 'notebook' || tab === 'recovery' || tab === 'collectionDesk') && account && (
@@ -526,18 +558,22 @@ export default function App() {
       )}
       {(tab === 'routine' || tab === 'modeDesk' || tab === 'riicDesk') && health && account && (
         <div className="stack">
+          <Suspense fallback={<p role="status">正在加载{tabs[tab]}…</p>}>
           <RoutinePanel
             key={account.id + tab} accountId={account.id} open={setTab} area={tab}
             health={health}
             tasks={overview?.tasks}
             onTasksChanged={() => void refresh()}
           />
+          </Suspense>
         </div>
       )}
 
       {tab === 'event' && health && account && (
         <div className="stack">
-          <EventPanel key={account.id} accountId={account.id} health={health} />
+          <Suspense fallback={<p role="status">正在加载限时活动…</p>}>
+            <EventPanel key={account.id} accountId={account.id} health={health} />
+          </Suspense>
         </div>
       )}
 
@@ -562,27 +598,36 @@ export default function App() {
 
       {tab === 'onboarding' && account && health && (
         <div className="stack">
-          <OnboardingPanel
-            key={account.id}
-            account={account}
-            health={health}
-            onCompleted={() => void refresh()}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
+          <Suspense fallback={<p role="status">正在加载账号接入…</p>}>
+            <OnboardingPanel
+              key={account.id}
+              account={account}
+              health={health}
+              onCompleted={() => void refresh()}
+              onMatched={() => setTab('prts')}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          </Suspense>
         </div>
       )}
 
+      </PanelBoundary>
       </div></div>
       {canConfigure && settingsOpen && (
+        <PanelBoundary name="设置" dismiss={() => setSettingsOpen(false)}>
         <Suspense fallback={<div className="modal-backdrop" role="status">正在加载设置…</div>}>
           <SettingsModal
             accountId={account?.id}
             budgetDraft={typeof settingsOpen === 'object' ? settingsOpen : undefined}
             open
             onClose={() => setSettingsOpen(false)}
-            onSaved={() => void refresh()}
+            onSaved={firstAccount => {
+              if (firstAccount) { selectAccount(firstAccount); setTab('onboarding') }
+              void refresh()
+            }}
           />
         </Suspense>
+        </PanelBoundary>
       )}
     </div>
   )

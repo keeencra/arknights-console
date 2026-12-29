@@ -177,7 +177,7 @@ class LiveSession:
         if self.account.maa_dir and _maa_is_running(
             Path(self.account.maa_dir).resolve() / "MAA.exe"
         ):
-            raise ActionBlocked("该目录的 MAA 正在运行，不接管已有实例。")
+            raise ActionBlocked("该目录的 MAA 已在运行或无法确认空闲，本次已停止。")
         self._next_idle_check = time.monotonic() + 4
 
     def read_error(self, exc: EmulatorError) -> None:

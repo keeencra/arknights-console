@@ -36,7 +36,26 @@ export interface ExportInfo {
   synced_at: string | null
 }
 
+export type ShiftStatus = 'current' | 'unbound' | 'unlinked' | 'previous' | 'future' | 'missing' | 'expired' | 'changed' | 'error'
+export interface ShiftSummary {
+  game_day: string
+  period: string
+  next_period: string
+  status: ShiftStatus
+  base_status: ShiftStatus
+  base_source: 'skland' | 'field'
+  at: number | null
+  base_at: number | null
+  phase: 'pioneer' | 'routine' | 'unknown'
+  stage: { code: string; episode: number; battle: boolean } | null
+  control: number | null
+  tired: number | null
+  ap: [number, number] | null
+  weekly: [number, number] | null
+}
+
 export interface AccountOverview {
+  shift?: ShiftSummary
   id: string
   name: string
   server: string
@@ -280,6 +299,8 @@ export interface PrtsJobItem {
   unverified_count: number
   used_count: number
   operator_count: number
+  team?: string[]
+  revision?: string
 }
 
 export interface PrtsRecommendResponse {
@@ -287,6 +308,9 @@ export interface PrtsRecommendResponse {
   stage_input: string
   account_id: string
   items: PrtsJobItem[]
+  synced_at?: string | null
+  skland_at?: number | null
+  supplemented?: number
   total: number
   feasible_count: number
   error: string | null

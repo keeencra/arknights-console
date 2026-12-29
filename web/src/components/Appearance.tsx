@@ -12,7 +12,7 @@ const themes = [
   ['战术终端', '#b3a2ff', '#101218', '#1b1e28', '#14171f'],
 ]
 const key = 'ark-console.appearance.v1'
-const defaults = { theme: 8, shade: 48, opacity: 96, blur: 8 }
+const defaults = { theme: 0, shade: 48, opacity: 96, blur: 8 }
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || 'null')

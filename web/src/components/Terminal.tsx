@@ -5,12 +5,12 @@ import { useBriefing } from './BriefingPanel'
 import { formatTime } from './DataSource'
 
 export const tabs = {
-  board: '战术总览', review: '策略复核', dailyDesk: '日常事务', riicDesk: '基建经营中心',
-  sklandDesk: '森空岛', growthDesk: '养成与收益', modeDesk: '作战与商店', collectionDesk: '长期玩法与收藏',
+  board: '首页', review: '策略复核', dailyDesk: '日常记录', riicDesk: '排班与设施',
+  sklandDesk: '森空岛', growthDesk: '干员档案', modeDesk: '凭证商店', collectionDesk: '长期玩法',
   analytics: '数据分析', trends: '历史趋势', compare: '多号对比', recovery: '备份与恢复',
-  overview: '运行与档案', routine: '活动与资源', briefing: '推图与养成', autopilot: '策略演练与台账',
-  event: '限时活动', notebook: '目标手记', prts: 'PRTS 作业匹配', help: '数据与隐私',
-  onboarding: '新手引导', tutorials: '教程中心', closureGuide: '可露希尔引导', sklandGuide: '森空岛引导',
+  overview: '仓库与运行', routine: '剿灭与保全', briefing: '主线进度', autopilot: '演练与台账',
+  event: '限时活动', notebook: '目标手记', prts: '作业匹配', help: '数据与隐私',
+  onboarding: '账号接入', tutorials: '教程', closureGuide: '可露希尔', sklandGuide: '扫码帮助',
   training: '常规培养', modules: '模组培养', growthBudget: '培养总预算',
 }
 export type Tab = keyof typeof tabs
@@ -33,99 +33,163 @@ export function path(key: Tab) {
   return name ? '/details?tab=' + name : '/#' + key
 }
 
-const menus: [string, Tab[]][] = [
-  ['指挥台', ['board', 'review', 'dailyDesk', 'riicDesk', 'sklandDesk']],
-  ['作战规划', ['growthDesk','training','modules','growthBudget','modeDesk','event','collectionDesk','notebook','prts']],
-  ['数据中心', ['analytics','trends','compare','recovery']],
-  ['详细档案', ['overview','routine','briefing','autopilot']],
-  ['帮助与接入', ['tutorials','onboarding','closureGuide','sklandGuide','help']],
-]
-const paths = [
-  'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-  'M9 5H5v16h14V5h-4M9 3h6v4H9zM8 13l3 3 5-6',
-  'M4 5h16v16H4zM8 3v5m8-5v5M4 10h16M8 14h3m2 3h3',
-  'M12 2 2 8l10 6 10-6zM2 12l10 6 10-6M2 16l10 6 10-6',
-  'M7 18a5 5 0 1 1 0-10 6 6 0 0 1 11 2 4 4 0 1 1 0 8z',
-  'M4 19 18 5M6 5h12v12M4 13V5m7 14h7',
-  'M3 21h18M6 17v-6m6 6V4m6 13V8',
-  'M3 4h7l2 3h9v13H3zM8 13h8m-8 3h5',
-  'M12 6C9 4 6 4 2 5v14q5-1.5 10 1 5-2.5 10-1V5q-6-1-10 1v14',
-]
-const icon:Partial<Record<Tab,string>>={
-  training:'M2 18h20M4 14h16M6 10h12M8 6h8M12 2v20',
-  modules:'M8 3v4m8-4v4M8 17v4m8-4v4M3 8h4m10 0h4M3 16h4m10 0h4M7 7h10v10H7z',
-  growthBudget:'M5 3h14v18H5zM8 7h8M8 12h2m4 0h2M8 16h2m4 0h2',
-  modeDesk:'M4 4l12 12M20 4 8 16M4 4l1 5M4 4l5 1M20 4l-1 5M20 4l-5 1M4 14l6 6m4 0 6-6M4 20l3-3m10 0 3 3',
-  event:'M12 3l3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z',
-  collectionDesk:'M4 5h16v16H4zM3 5l2-3h14l2 3M9 10h6',
-  notebook:'M5 3h14v18H5zM3 7h4M3 12h4M3 17h4M10 8h6m-6 4h5',
-  prts:'M15 15l6 6M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0',
-  trends:'M3 12h4l3-8 4 16 3-8h4',compare:'M3 5h7v14H3zM14 5h7v14h-7zM6 14v2M17 9v7',
-  recovery:'M3 5h18v5H3zM5 10v10h14V10M10 14h4',
-  overview:'M3 4h18v13H3zM9 21h6m-3-4v4M6 11h3l2-4 3 7 2-3h2',
-  routine:'M4 8l8-5 8 5v9l-8 5-8-5zM4 8l8 5 8-5M12 13v9',
-  briefing:'M4 6h16v15H4zM8 3v6m8-6v6M8 13h8m-8 4h6',
-  autopilot:'M20 9a8 8 0 1 0-1 8m1-14v6h-6M10 9l5 3-5 3z',
-  onboarding:'M5 21V4l7-2 7 3v10l-7-3-7 2',
-  closureGuide:paths[3],sklandGuide:paths[4],help:'M9 9a3 3 0 1 1 4 3l-1 1v2m0 3h.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
-}
-export function Navigation({ tab, open, compact }: {tab: Tab; open: Open; compact: boolean}) {
-  const ref = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const current = ref.current?.querySelector<HTMLElement>('[aria-current]')
-    const rail = ref.current
-    if (!current || !rail) return
-    if (current.offsetTop < rail.scrollTop || current.offsetTop + 56 > rail.scrollTop + rail.clientHeight)
-      rail.scrollTop = Math.max(0, current.offsetTop - rail.clientHeight / 2)
-    if (rail.scrollWidth > rail.clientWidth) rail.scrollLeft = current.getBoundingClientRect().left - rail.getBoundingClientRect().left + rail.scrollLeft - 40
-  }, [tab, compact])
-  return <nav className="t-nav" aria-label="工作区" ref={ref}>{menus.map(([label, items], group) =>
-    <div key={label}><h3>{label}</h3>{items.map((k,i) =>
-      <a key={k} href={path(k)} aria-current={tab === k ? 'page' : undefined} onClick={e => {
-        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
-        e.preventDefault(); open(k)
-      }}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon[k] ?? paths[group ? 4 + group : i]} /></svg>{tabs[k]}
-      </a>
-    )}</div>)}</nav>
+export const districts = [
+  { id: 'combat', name: '作战', en: 'OPERATIONS', items: ['prts', 'briefing', 'routine', 'event', 'collectionDesk'] },
+  { id: 'roster', name: '干员', en: 'OPERATORS', items: ['growthDesk', 'training', 'modules', 'growthBudget'] },
+  { id: 'base', name: '基建', en: 'INFRASTRUCTURE', items: ['riicDesk', 'closureGuide'] },
+  { id: 'shop', name: '采购', en: 'STORE', items: ['modeDesk', 'trends'] },
+  { id: 'tasks', name: '任务', en: 'MISSIONS', items: ['dailyDesk', 'notebook', 'autopilot', 'review'] },
+  { id: 'archive', name: '档案', en: 'ARCHIVES', items: ['overview', 'compare', 'analytics', 'recovery'] },
+  { id: 'support', name: '接入与帮助', en: 'SUPPORT', items: ['onboarding', 'sklandDesk', 'sklandGuide', 'tutorials', 'help'] },
+] as const satisfies ReadonlyArray<{ id: string; name: string; en: string; items: readonly Tab[] }>
+
+type District = typeof districts[number]
+export type SymbolName = District['id'] | 'home' | 'search' | 'refresh' | 'settings' | 'stop' | 'arrow' | 'expand'
+
+const drawings: Record<SymbolName, string> = {
+  combat: 'M3 3l4 1 12 13-2 2L4 7zM15 20l5-5m-1 4 2 2M13 8l4-4 4-1-1 4-4.4 4.3M4 15l5 5m-4-1-2 2m2-4 4.5-4.5M7 19l4.6-4.5',
+  roster: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4.4 21v-2a7.6 6 0 0 1 15.2 0v2H4.4ZM2 12l3 1m17-1-3 1M3 6v3m18-3v3',
+  base: 'm2 16 10-5 10 5-10 5-10-5Zm2-1V9l8-4 8 4v6M8 12V8m8 4V8M12 3v7m0 6v5M6 18v2m12-2v2',
+  shop: 'M4 4h16l2 6a3.4 3.4 0 0 1-5 2 3 3 0 0 1-5 0 3 3 0 0 1-5 0 3.4 3.4 0 0 1-5-2zM4 14v6h16v-6M9 4 8 9m7-5 1 5m-6 11v-4h4v4',
+  tasks: 'M8 5H4v16h16V5h-4m-8-2h8v4H8zm0 11 2.5 2.5 5.5-6',
+  archive: 'M3 5h7l2 2h9v13H3zM3 10h18M9 14h6',
+  support: 'M12 21a9 9 0 1 1 0-18 9 9 0 1 1 0 18Zm-3-12a3 3 0 1 1 4.4 2.7c-1 .5-1.4 1.1-1.4 2.3m0 3h.01',
+  home: 'M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10',
+  search: 'M10 17a7 7 0 1 1 0-14 7 7 0 1 1 0 14zm5-2 6 6',
+  refresh: 'M19 4v5h-5M5 20v-5h5M4 10a8 8 0 0 1 14.5-2M20 14a8 8 0 0 1-14.5 2',
+  settings: 'M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4h4v4H9zm5 6h4v4h-4zm-7 6h4v4H7z',
+  stop: 'M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9h6v6H9z',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  expand: 'm5 9 7 7 7-7',
 }
 
-export function Board({ account: a, overview, open, pending }: {
-  account: AccountOverview; overview: OverviewResponse; open: Open; pending?: number
+export function Glyph({ name }: { name: SymbolName }) {
+  return <svg className="game-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={drawings[name]} /></svg>
+}
+
+export function districtFor(tab: Tab): District | undefined {
+  return districts.find(d => (d.items as readonly Tab[]).includes(tab))
+}
+
+function Jump({ to, open, children, current, className }: {
+  to: Tab; open: Open; children: React.ReactNode; current?: boolean; className?: string
 }) {
-  const {data, error} = useBriefing(a.id, overview)
-  const counts = a.box.rarities
-  const total = counts.reduce((s,r) => s + r.count, 0)
-  const last = a.depot.synced_at || a.depot.updated_at
-  const stale = !last || Date.now() - Date.parse(last) > 86400000 || Date.parse(last) > Date.now()
+  return <a href={path(to)} className={className} aria-current={current ? 'page' : undefined} onClick={e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return
+    e.preventDefault()
+    open(to)
+  }}>{children}</a>
+}
+
+export function Navigation({ tab, open }: { tab: Tab; open: Open }) {
+  const current = districtFor(tab)
+  if (!current) return null
+  return <nav className="game-rail" aria-label="主要功能">
+    <Jump to="board" open={open}><Glyph name="home" />首页</Jump>
+    {districts.map(section =>
+      <Jump key={section.id} open={open} to={section.items[0]} current={current.id === section.id}>
+        <Glyph name={section.id} />
+        {section.id === 'support'
+          ? <span aria-label={section.name}><span className="rail-prefix">接入与</span>帮助</span>
+          : section.name}
+      </Jump>)}
+  </nav>
+}
+
+export function SectionLinks({ tab, open }: { tab: Tab; open: Open }) {
+  const current = districtFor(tab)
+  if (!current) return null
+  return <div className="section-row">
+    <div><h2>{current.name}</h2><small>{current.en}</small></div>
+    <nav aria-label={current.name + '菜单'}>
+      {current.items.map(t => <Jump key={t} to={t} open={open} current={t === tab}>{tabs[t]}</Jump>)}
+    </nav>
+  </div>
+}
+
+const keywords: Partial<Record<Tab, string>> = {
+  board: '首页 主页 指挥台 账号交接', prts: '抄作业 自动战斗 maa 关卡 练度 阵容',
+  briefing: '主题曲 主线 首通 游戏进度 推图 养成', growthDesk: '图鉴 练度 技能 精英化 养成 收益',
+  training: '升级 精英化 专精 材料', growthBudget: '材料 理智 备料 缺口 刷取',
+  dailyDesk: '签到 邮件 好友 公招 公开招募 线索 信用 日常事务',
+  routine: '剿灭 周常 保全派驻 资源 抽卡 规划', event: '活动关卡 商店 活动代币 兑换',
+  modeDesk: '黄票 绿票 凭证 商店 兑换 采购中心 红票', riicDesk: '换班 宿舍 生产 排班 可露希尔 经营',
+  recovery: '快照 恢复 备份 迁移', notebook: '提醒 目标 备忘',
+  collectionDesk: '集成战略 肉鸽 生息演算 蚀刻章 寻访', overview: '仓库 库存 MAA 导出 材料 票据 档案',
+  autopilot: '托管 台账 急停 解除 轮换', review: '异常 回执 复核', trends: '历史 库存 趋势',
+  onboarding: '模拟器 导入 同步 添加 账号 设备 绑定', sklandDesk: '扫码 同步 理智',
+  compare: '双号 多号 比较', analytics: '历史 作战收益 掉落', tutorials: '上手 指南 帮助',
+}
+
+export function Finder({ open }: { open: Open }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const [text, setText] = useState('')
+  const [active, setActive] = useState(0)
+  const show = () => {
+    const d = ref.current
+    if (!d || d.open || document.querySelector('dialog[open], [aria-modal="true"]')) return
+    setText('')
+    setActive(0)
+    d.showModal()
+    input.current?.focus()
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.altKey) {
+        e.preventDefault()
+        show()
+      }
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [])
+  const terms = text.toLowerCase().trim().split(/\s+/)
+  const options = (Object.keys(tabs) as Tab[]).filter(tab => {
+    const d = districtFor(tab)
+    const value = [tabs[tab], keywords[tab], d?.name, d?.en].join(' ').toLowerCase()
+    return terms.every(t => value.includes(t))
+  })
+  const go = (tab: Tab) => {
+    ref.current?.close()
+    open(tab)
+  }
+  useEffect(() => {
+    if (ref.current?.open) ref.current.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [active, text])
   return <>
-    <section className="card t-command">
-      <div className="t-heading"><span>RHODES ISLAND　 /　 OPERATIONS</span>
-        <span>{overview.mode === 'demo' ? '样例预览' : '本机生成 · ' + formatTime(overview.generated_at)}</span></div>
-      <div className="t-top"><div><h2>{a.name}<small>{a.server}</small></h2>
-        <p>{a.errors.length ? a.errors.join(' · ') : pending === undefined ? '托管状态待核实'
-          : pending ? '有 ' + pending + ' 项托管记录需要核实' : !a.box.present || !a.depot.present ? '先导入干员与仓库，补齐规划依据'
-          : stale && overview.mode !== 'demo' ? '仓库时效待核实，建议更新后再规划' : '干员与仓库已导入，可核对培养目标'}</p></div>
-        <div className="toolbar"><button className="btn" onClick={() => open('tutorials')}>教程中心</button>
-          <button className="btn btn-primary" onClick={() => open(pending ? 'review' : !a.box.present || !a.depot.present || stale ? 'onboarding' : 'training')}>
-            {pending ? '复核记录' : !a.box.present || !a.depot.present || stale ? '导入与同步' : '规划培养'}　→</button></div>
+    <button type="button" className="command-search" onClick={show} aria-label="查找功能">
+      <Glyph name="search" /><span>查找功能</span><kbd>Ctrl K</kbd>
+    </button>
+    <dialog ref={ref} className="finder" aria-label="查找功能" onClick={e => {
+      if (e.target === ref.current) ref.current.close()
+    }}>
+      <div>
+        <div className="finder-input"><Glyph name="search" />
+          <input ref={input} aria-label="输入功能名" autoComplete="off" placeholder="搜索关卡、排班、培养、仓库…"
+            role="combobox" aria-expanded="true" aria-controls="function-list" aria-autocomplete="list"
+            aria-activedescendant={options[active] ? 'option-' + options[active] : undefined}
+            value={text} onChange={e => { setText(e.target.value); setActive(0) }}
+            onKeyDown={e => {
+              if (!options.length || e.nativeEvent.isComposing) return
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                setActive((active + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length)
+              } else if (e.key === 'Enter') go(options[active])
+            }} />
+          <button type="button" onClick={() => ref.current?.close()} aria-label="关闭搜索">Esc</button>
+        </div>
+        <div id="function-list" role="listbox" aria-label="功能列表">{options.map((tab, i) =>
+          <button key={tab} id={'option-' + tab} role="option" tabIndex={-1}
+            aria-selected={active === i} onClick={() => go(tab)}>
+            <Glyph name={districtFor(tab)?.id ?? 'home'} /><span>{tabs[tab]}</span>
+            <small>{districtFor(tab)?.name ?? '首页'}</small><Glyph name="arrow" />
+          </button>)}
+        </div>
+        {!options.length && <p role="status">没有匹配的功能。试试“排班”或“仓库”。</p>}
       </div>
-      <div className="t-metrics">
-        <button onClick={() => open('growthDesk')}>干员档案<strong>{a.box.present ? a.box.total : '—'} <small>名</small></strong>
-          <span className="t-spectrum">{counts.map(r => <i key={r.rarity} title={r.rarity + ' 星 · ' + r.count} style={{width: 100*r.count/total+'%', opacity: .2 + r.rarity*.13}} />)}</span>
-          {total ? counts.slice(0,3).map(r => r.rarity + '★ ' + r.count).join('　') : '星级明细待同步'}</button>
-        <button onClick={() => open('trends')}>仓库种类<strong>{a.depot.present ? a.depot.kinds : '—'} <small>种</small></strong>
-          {a.depot.synced_at ? '同步 ' : '文件 '}{last ? formatTime(last) : '待导入'}</button>
-        <button onClick={() => open('dailyDesk')}>今日日常记录<strong>{data ? data.log.daily.filter(d => d.today).length : '—'} <small>条</small></strong>
-          {error ? '日志读取失败' : '查看日常与收益　↗'}</button>
-        <button onClick={() => open('review')}>待核实操作<strong>{pending ?? '—'} <small>项</small></strong>查看策略复核　↗</button>
-      </div>
-    </section>
-    <section className="card"><div className="card-head"><h2>资源概览</h2>
-      <button className="btn btn-sm" onClick={() => open('modeDesk')}>兑换设置与作战　→</button></div>
-      <div className="t-stock">{a.depot.currency.map(c => <div key={c.id}><span>{c.name}{c.id === '4001' && a.depot.lmd_verified_at && ' · 首页核对'}</span><b>{c.count.toLocaleString()}</b></div>)}
-        {!a.depot.currency.length && <span>暂无可核实的核心资源。请在新手引导中导入完整仓库。</span>}</div>
-    </section>
+    </dialog>
   </>
 }
 
@@ -163,7 +227,7 @@ export function Analytics({account,overview}: {account: AccountOverview; overvie
       <div className="t-bars">{order.map(([key,g]) => <button key={key} aria-pressed={key===stage} onClick={() => select(stage === key ? '' : key)}>
         <b>{key}</b><span><i style={{width:g.sanity/max*100+'%'}} /></span><small>{g.runs} 次 · {g.sanity} 理智 · {(100*g.sanity/max).toFixed(1)}%</small>
       </button>)}</div>
-      {!order.length && <p>暂无可统计的战斗。请先在设置中配置本号 MAA 目录，核对运行与档案。</p>}
+      {!order.length && <p>暂无可统计的战斗。请先在设置中配置本号 MAA 目录，再到「档案 → 仓库与运行」核对。</p>}
     </section>
     <section className="card"><div className="card-head"><h2>{stage || '所有关卡'} · {runs} 次 · {cost} 理智</h2>
       <input className="input" aria-label="筛选掉落" placeholder="筛选掉落" value={query} onChange={e => search(e.target.value)} /></div>

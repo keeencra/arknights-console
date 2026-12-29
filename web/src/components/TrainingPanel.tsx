@@ -50,7 +50,7 @@ export function TrainingSource({ id }: { id: string }) {
   }, [id])
   if (data === undefined) return <p role="status">正在读取本号培养计划…</p>
   if (!data || data.account_id !== id || !data.saved_at || !data.plan.targets.length)
-    return <p className="text-warn">请先在「作战规划 → 常规培养」添加干员并保存本号计划。</p>
+    return <p className="text-warn">请先在「干员 → 常规培养」添加干员并保存本号计划。</p>
   const rows = rowsByOperator(data)
   return <>
     <div className="card-head"><strong>常规培养 · {data.plan.targets.length} 名干员</strong>
@@ -200,7 +200,7 @@ export default function TrainingPanel({ account, demo }: { account: AccountOverv
   return <div className="module-planner">
     <div className="card-head">
       <div><h2>常规培养 <span className="tag">{account.name}</span></h2>
-        <p className="muted-small">保存本号计划后，可在设置向导的「干员养成」逐项开启执行，在「理智与作战」选择刷取或合成。保存本身不会操作游戏。</p></div>
+        <p className="muted-small">保存后到「干员 → 培养总预算」核对材料缺口，再到「任务 → 演练与台账」试算用量。保存计划不会操作游戏。</p></div>
       <div className="actions">
         <button className="btn" disabled={saving} onClick={reset}>重新读取</button>
         {!demo && <button className="btn btn-primary" disabled={!preview || saving} onClick={() => void save()}>

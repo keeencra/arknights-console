@@ -60,7 +60,7 @@ from core.planners.operations import (
     get_operations_overview,
     save_account_operations,
 )
-from core.planners.prts import demo_recommend_jobs, recommend_jobs
+from core.planners.prts import demo_recommend_jobs
 from core.planners.riic import generate_riic_schedule, parse_external_riic_json
 from core.planners.riic_adjust import adjust_riic
 from core.planners.training import catalog as training_catalog
@@ -70,6 +70,7 @@ from core.services import (
     growth_budget,
     modules,
     plan_data,
+    prts_match,
     skland,
     snapshots,
     training,
@@ -681,10 +682,24 @@ def create_app(
             return demo_recommend_jobs(stage, account_id or "demo-doctor")
 
         target = selected_account(current, account_id or None)
-        acc_dir = resolve_account_dir(target, app.state.data_dir)
-        snapshot, box_map = read_account_snapshot(target.id, acc_dir)
-        box = box_map if snapshot["box"]["source"] == "maa_export" else None
-        return recommend_jobs(stage, box, target.id)
+        result = prts_match.recommend(target, app.state.data_dir, stage)
+        if current is not app.state.config:
+            raise HTTPException(409, "账号设置已变化，请刷新并重新匹配。")
+        return result
+
+    @app.post("/api/accounts/{account_id}/prts/export", dependencies=[Depends(require_account_mode)])
+    def export_prts(account_id: str, payload: prts_match.ExportRequest) -> dict[str, Any]:
+        current = app.state.config
+        target = selected_account(current, account_id)
+        try:
+            job = prts_match.export(target, app.state.data_dir, payload)
+        except prts_match.Unavailable as exc:
+            raise HTTPException(502, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if current is not app.state.config:
+            raise HTTPException(409, "账号设置已变化，请重新匹配。")
+        return {"account_id": target.id, "stage": payload.stage, "job_id": payload.job_id, "job": job}
 
     @app.post("/api/accounts/{account_id}/monthly-card/confirm", dependencies=[Depends(require_account_mode)])
     def confirm_monthly_card(account_id: str) -> dict[str, Any]:

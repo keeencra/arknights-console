@@ -46,18 +46,21 @@ def write(path: Path, data):
 
 def test_account_selection_never_falls_back_to_another_box(config, tmp_path, monkeypatch):
     root = Path(config.data_dir)
+    # Resolve two valid but distinct catalog entries through the production roster filter.
+    units = {"alpha": ("芬", "char_123_fang"), "beta": ("香草", "char_240_wyvern")}
     for a in config.active_accounts():
+        name, cid = units[a.id]
         write(
             root / "accounts" / a.id / "latest_OperBoxData.json",
             {
                 "own_opers": [
-                    {"name": a.name, "own": True, "rarity": 3},
+                    {"name": name, "id": cid, "own": True, "rarity": 3, "elite": 1, "level": 30, "potential": 2},
                     {"name": "other", "own": False},
                 ]
             },
         )
     recommend = Mock(return_value={"ok": True})
-    monkeypatch.setattr(server, "recommend_jobs", recommend)
+    monkeypatch.setattr("core.planners.prts.recommend_jobs", recommend)
     with TestClient(
         server.create_app(config_path=save_config(config, tmp_path / "config.json"))
     ) as client:
@@ -73,10 +76,11 @@ def test_account_selection_never_falls_back_to_another_box(config, tmp_path, mon
         assert client.post("/api/onboarding/first-sync", json={}).status_code == 400
         recommend.assert_not_called()
         client.get("/api/prts/recommend?account_id=beta&stage=1-7").raise_for_status()
-        assert list(recommend.call_args.args[1]) == ["beta"]
+        assert list(recommend.call_args.args[1]) == ["香草"]
+        assert recommend.call_args.args[1]["香草"]["id"] == "char_240_wyvern"
         assert recommend.call_args.args[2] == "beta"
         record = client.get("/api/accounts/beta/briefing").json()
-        assert [op["name"] for op in record["operators"]] == ["beta"]
+        assert [op["name"] for op in record["operators"]] == ["香草"]
         response = client.post("/api/onboarding/first-sync", json={"account_id": "beta"}).json()
         assert response["ok"] and list(response["auto_collect"]["accounts"]) == ["beta"]
         assert list(json.loads((root / "state/operations.json").read_text("utf8"))) == ["beta"]

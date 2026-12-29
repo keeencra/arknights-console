@@ -108,7 +108,7 @@ export function dailyError(policy: DailyPolicy, shopEnabled: boolean) {
   const jobError = moduleJobError(policy)
   if (jobError) return jobError
   if (!policy.module_push && (policy.module_tutorial || policy.module_fixed || policy.module_cross_chapter || policy.module_unlock_roles.length))
-    return '请先开启自动推图，再选择特殊前置关或阿米娅职业解锁。'
+    return '请先勾选前置关推图，再选择特殊前置关或阿米娅职业解锁。'
   if (policy.module_unlock_roles.length && !policy.module_switch_form)
     return '自动解锁阿米娅职业前，请先开启职业自动切换。'
   if (policy.module_unlock_roles.includes('MEDIC') && !policy.module_fixed)
@@ -175,7 +175,7 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
       (staffCleared || workshopCleared) && (next.base_shift
         ? (next.growth_workshop ? '加工站排班仍已开启。' : '培养排班与训练协助仍已开启。')
         : '已取消基建自动换班。若需独立换班，请重新勾选。'),
-      incomeCleared && '已取消基建产出联动、收菜、订单交付和无人机加速，生产上限和赤金保留量已清零。若需独立执行，请重新勾选。',
+      incomeCleared && '已取消基建产出联动、收菜、订单交付和无人机加速，生产上限和赤金保留量已清零。如需单独安排，请重新勾选。',
       incomeCleared && p.growth_multi && '多站排产的站点与配方授权已清空。待恢复记录仍会保留，请核对原计划。',
       activityCleared && '自动活动补缺已关闭，活动兑换额度和补币场次已清空。',
       penguinCleared && '已关闭企鹅物流掉落统计，按原规则选关。',
@@ -255,7 +255,8 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
     </label>)}
   </div>
   return <section className="daily-settings">
-    <h3>日常托管</h3>
+    <h3>{__LOCAL_EDITION__ ? '日常演练' : '日常托管'}</h3>
+    {__LOCAL_EDITION__ && <p className="muted-small">这里的勾选只用于推演。下方提到的换班、消耗和领取都不会在游戏内发生。</p>}
     {hiddenCameraLimits.length > 0 && <>
       <p className="text-warn">请修正以下镜头参数。修改数值不会开启镜头权限。</p>
       <div className="form-grid">{hiddenCameraLimits.map(([key]) => number(key))}</div>
@@ -369,7 +370,7 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
             spending={spending} shopEnabled={shopEnabled} />
           <p className="muted-small">
             {__LOCAL_EDITION__ ? '本地版仅提供演练。' : readOnly ? '只读安全模式禁止主动操作设备。' : '实机执行需另行确认。'}
-            {!enrolled && '本号尚未加入策略演练。'}保存后到「策略演练与台账」核对本号日常。
+            {!enrolled && '本号尚未加入策略演练。'}保存后到「任务 → 演练与台账」核对本号日常。
           </p>
         </> : modules ? <>
           <strong>按模组计划备料</strong>
@@ -459,7 +460,7 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
       {toggles(combatSteps.filter(s => s.id === 'module_training'))}
       <p className="muted-small">{p.growth_auto_train
         ? '与干员共用总预算顺序。模组按实际精二与等级进度核验，未达成前置条件时暂停。'
-        : '读取「作战规划 → 模组培养」的本号目标。只想备料时，在「理智与作战」选择模组或总预算模式，保持此处关闭。'}</p>
+        : '读取「干员 → 模组培养」的本号目标。只想备料时，在「理智与作战」选择模组或总预算模式，保持此处关闭。'}</p>
       {(modules || growth || p.module_training) && <div className="material-settings">
         {p.module_training && <div className="form-checks">
           {([['mission', '模组任务作战'], ['unlock', '自动解锁模组'], ['upgrade', '逐级升级']] as const)
@@ -536,7 +537,7 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
                   onChange={e => change(e.target.checked ? { ...p, module_push: true } : {
                     ...p, module_push: false, module_push_story: false, module_tutorial: false,
                     module_fixed: false, module_cross_chapter: false, module_unlock_roles: [],
-                  })} />自动推图</label>
+                  })} />{__LOCAL_EDITION__ ? '前置关推图演练' : '前置关自动推图'}</label>
                 {p.module_push && <label className="check-row"><input type="checkbox" disabled={disabled} checked={p.module_push_story}
                   onChange={e => change({ ...p, module_push_story: e.target.checked })} />允许跳过前置剧情</label>}
               </div>
@@ -596,7 +597,7 @@ export default function DailySettings({ accountId, policy: p, disabled, spending
                 </label>
               })}
             </div>
-            <p className="muted-small">仅解锁模组目标需要的职业。需开启「自动推图」，医疗另需「固定编队作战」。</p>
+            <p className="muted-small">仅解锁模组目标需要的职业。需勾选前置关推图，医疗另需「固定编队作战」。</p>
             {unlockRole && <p className="text-warn">即使模组任务只用已有代理，解锁职业也会使用 PRTS 作业，消耗理智和前置作战场次。恢复职业不会撤销解锁。</p>}
           </>}
         </div>}

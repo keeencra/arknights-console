@@ -241,7 +241,7 @@ export default function GrowthBudget({ account, demo, open, onConfigure }: {
     <section className="card">
       <div className="card-head">
         <div><h2>合并试算</h2>
-          <p className="muted-small">{demo ? '使用两份样例计划。' : '只读本号已保存的计划，不含草稿。'}不修改库存、计划或托管设置。</p>
+          <p className="muted-small">{demo ? '使用两份样例计划。' : '只读本号已保存的计划，不含草稿。'}不修改库存、计划或策略设置。</p>
         </div>
         <div className="actions">
           <button className="btn btn-sm" onClick={() => open('training')}>常规培养 ↗</button>
@@ -266,7 +266,7 @@ export default function GrowthBudget({ account, demo, open, onConfigure }: {
           })}>带入日常备料设置</button>}
       </div>
       {!demo && <p className="muted-small">仅带入以上三项，草稿会清除备料、按总预算清理智、基建产出、培养与加工站排班（含芯片转换、技巧概要合成、九色鹿计数、跨班加工与自动垫刀）、培养用药与养成授权、专项设置、官网公告同步、手动时段及资源关候选。开启资源补缺后默认按国服周表选关，可按需重新勾选。跨天继续需在演练页单独确认。{' '}
-        <button className="btn btn-sm" onClick={() => open('autopilot')}>策略演练与台账 ↗</button>
+        <button className="btn btn-sm" onClick={() => open('autopilot')}>任务 → 演练与台账 ↗</button>
       </p>}
       {craft && <p className="muted-small">两份计划都按剩余库存展开已知缺口，计入原料和加工费。库存未知时保留成品需求。</p>}
       {error ? <p role="alert" className="alert">{error}</p> : !data ? <p role="status">正在合并两份计划…</p> : <>

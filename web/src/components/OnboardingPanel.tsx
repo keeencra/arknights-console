@@ -12,6 +12,7 @@ interface Props {
   account: AccountOverview
   health: HealthResponse
   onCompleted: () => void
+  onMatched: () => void
   onOpenSettings: () => void
 }
 
@@ -36,6 +37,7 @@ export default function OnboardingPanel({
   account,
   health,
   onCompleted,
+  onMatched,
   onOpenSettings,
 }: Props) {
   const [discovering, setDiscovering] = useState(false)
@@ -200,9 +202,9 @@ export default function OnboardingPanel({
       <section className="card">
         <div className="card-head">
           <div>
-            <h2>Step 1 · 首次配置与本机 MAA / 模拟器自动探测</h2>
+            <h2>01　连接本号的 MAA</h2>
             <p className="muted-small">
-              {health.forced_demo ? '演示期间不扫描本机、不连接设备。可切换到「总览看板」查看示例。'
+              {health.forced_demo ? '演示期间不扫描本机、不连接设备。可切换到「首页」查看示例。'
                 : '可扫描本机常见安装路径，也可在设置向导中手动填写。'}
             </p>
           </div>
@@ -211,7 +213,7 @@ export default function OnboardingPanel({
               {discovering ? '扫描中...' : '一键探测本机 MAA 与模拟器'}
             </button>
             <button className="btn" disabled={health.forced_demo} onClick={onOpenSettings}>
-              打开完整设置向导
+              设置向导
             </button>
           </div>
         </div>
@@ -272,7 +274,7 @@ export default function OnboardingPanel({
       <section className="card">
         <div className="card-head">
           <div>
-            <h2>Step 2 · 环境自检与 16:9 分辨率校验</h2>
+            <h2>02　检查配置和导出文件</h2>
             <p className="muted-small">
               本地自检只查配置和导出文件。联网自检访问 PRTS 并检查所有启用账号的 ADB 连接。拉起模拟器仅针对当前账号。
             </p>
@@ -345,7 +347,7 @@ export default function OnboardingPanel({
       <section className="card">
         <div className="card-head">
           <div>
-            <h2>Step 3 · 首次同步</h2>
+            <h2>03　导入干员和仓库</h2>
             <p className="muted-small">
               推荐先导入已有的 MAA 导出文件和日志。此操作只更新控制台数据，不启动 MAA 或连接模拟器。
             </p>
@@ -377,6 +379,8 @@ export default function OnboardingPanel({
             <h3 className={syncResult.ok ? '' : 'text-warn'}>
               {syncResult.stopped && '已急停 · '}{syncResult.message}
             </h3>
+            {syncResult.ok && account.box.source === 'maa_export' && <button className="btn btn-primary"
+              onClick={onMatched}>按本号练度匹配作业 →</button>}
             <div className="job-list">
               {syncResult.steps.map((st, idx) => (
                 <div className="plan-row" key={idx}>
@@ -394,12 +398,11 @@ export default function OnboardingPanel({
         )}
       </section>
 
-      {/* Step 4: Detailed Guide, Safety Checklist & Issue Diagnostic */}
-      <section className="card">
+      <details className="card setup-fold">
+        <summary>使用帮助与诊断</summary>
         <div className="card-head">
           <div>
-            <h2>Step 4 · 详细使用教程与安全说明</h2>
-            <p className="muted-small">上手前 3 分钟必读，遇到问题可一键复制脱敏诊断报告提交 GitHub Issue</p>
+            <p className="muted-small">查看导出和连接方法。遇到问题时可复制脱敏报告。</p>
           </div>
           <button className="btn" disabled={health.forced_demo} onClick={() => void copyDiagnostic()}>
             {diagCopied ? '已复制脱敏诊断报告 ✔' : '复制脱敏诊断报告（提 Issue 专用）'}
@@ -428,14 +431,14 @@ export default function OnboardingPanel({
           <div className="panel">
             <h3>3. 日常使用工作流 & 安全护栏</h3>
             <ol className="guide-list">
-              <li>在「常驻运营」配置凭证和保全策略，在「限时活动」选择推图节奏和兑换清单。</li>
-              <li>定时采集默认仅在本地沙盒模拟。要管理 Windows 任务，请在「设置向导」启用，再到「常驻运营」预览并确认。任务只采集数据，不会自动换班或启动游戏。</li>
-              <li>打开「策略演练与台账」，选择账号并查看演练结果与拦截原因。</li>
-              <li>需要中止时，点击「一键急停」。已发出的操作无法撤回。请等待操作结束、核实结果，再到「策略演练与台账」解除急停。</li>
+              <li>在「采购」核对凭证，在「作战」查看剿灭、保全和活动。</li>
+              <li>在「基建 → 排班与设施」预览排班和定时采集。正式版仅在本地沙盒模拟定时采集。</li>
+              <li>打开「任务 → 演练与台账」，选择账号并查看演练结果与拦截原因。</li>
+              <li>需要中止时，点击「急停」。已发出的操作无法撤回。请等待操作结束、核实结果，再到「任务 → 演练与台账」解除急停。</li>
             </ol>
           </div>
         </div>
-      </section>
+      </details>
     </div>
   )
 }

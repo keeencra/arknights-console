@@ -564,3 +564,25 @@ def test_demo_never_reads_or_saves_archives_and_catalog_data(monkeypatch):
         assert client.put(path, json={"revision": "0" * 64, "status": "完成"}).status_code == 403
         assert client.get("/api/snapshots").status_code == 403
         assert client.post("/api/snapshots", json={"confirm": True}).status_code == 403
+
+
+def test_long_snapshot_restores_under_verified_directory_without_overwriting(cfg, tmp_path):
+    from core.services.modules import plan_file
+
+    # Force both staging and final planned filenames past MAX_PATH on Windows.
+    root = tmp_path / ("测试目录" * 14) / ("备份" * 28)
+    name = plan_file(cfg.accounts[0])
+    owned = snapshots._io_root(root)
+    write(owned / name, {"revision": 1})
+    key = snapshots.create_snapshot(cfg, root)
+    assert snapshots.list_snapshots(root)[0]["id"] == key
+    write(owned / name, {"revision": 2})
+    assert snapshots.compare_snapshot(cfg, root, key) == [
+        {"name": name, "status": "有变化", "bytes": len((owned / name).read_bytes())}
+    ]
+    result = Path(snapshots.extract_snapshot(root, key))
+    assert result.parent.samefile(owned / "recovered")
+    assert json.loads((result / name).read_bytes()) == {"revision": 1}
+    assert json.loads((owned / name).read_bytes()) == {"revision": 2}
+    with pytest.raises(ValueError):
+        snapshots.extract_snapshot(root, "../" + key)

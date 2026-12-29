@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AccountOverview, OperationsAccountEntry, OperationsOverviewResponse } from '../types'
 import { formatTime } from './DataSource'
+import { ShiftLine } from './ShiftLine'
 import { dueGoals } from './Notebook'
 import type { useAutopilot } from './useAutopilot'
 
@@ -43,7 +44,7 @@ function nextStep(a: AccountOverview, monitor: Monitor, demo: boolean, operation
     const age = Date.now() - Date.parse(at!)
     return !Number.isFinite(age) || age > 86400000 || age < 0
   })) return ['同步超过一天或时间异常', 'onboarding', '检查本地导出']
-  return ['按最近一次记录复盘', 'briefing', '查看作战档案']
+  return ['按最近一次记录复盘', 'briefing', '查看主线进度']
 }
 
 interface HandoverProps {
@@ -101,6 +102,7 @@ export function AccountHandover({ accounts, selected, demo, monitor, onSelect, o
           <div><span className="label">{demo ? '示例库存' : a.depot.synced_at ? '仓库同步' : '文件更新'} · {formatTime(a.depot.synced_at ?? a.depot.updated_at)}</span>
             <strong className={dest === 'autopilot' || dest === 'onboarding' ? 'text-warn' : ''}>{note}</strong></div>
           <button className="btn btn-sm btn-primary" onClick={() => { onSelect(a.id); onOpen(dest) }}>{action}</button>
+          <ShiftLine raw={a.shift} demo={demo} />
           {event?.active_event && <div className="handover-event">
             <span>活动计划 · {event.active_event} · 截止 {event.end_date || '待核实'}</span>
             <span>代币 {event.currency_balance} / {event.currency_target || '未设目标'} · {event.shop_cleared ? '手动标记已搬空' : '进度待核实'}</span>

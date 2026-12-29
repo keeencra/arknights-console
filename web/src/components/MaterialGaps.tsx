@@ -74,7 +74,7 @@ export default function MaterialGaps({ report }: { report: MaterialReport }) {
     {(!!openings.length || !!report.notice) && <OpeningReport rows={openings} notice={report.notice} />}
     {activity && <ActivityReport data={activity} choice={report.choice && available(report.choice) ? report.choice : null} />}
     {report.choice && !available(report.choice)
-      ? <p className="text-warn">原建议关卡未开放或资料待核实，执行前将重新核对其他缺口。</p>
+      ? <p className="text-warn">原建议关卡未开放或资料待核实，请核对其他材料缺口。</p>
       : <p>{report.choice && <b>建议 {report.choice.event && '活动关 '}{report.choice.stage} · </b>}{report.reason}</p>}
     {report.penguin && <PenguinReport data={report.penguin} available={available}
       efficiency={report.choice && !available(report.choice) ? null : report.efficiency} />}

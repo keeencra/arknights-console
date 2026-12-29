@@ -1,3 +1,4 @@
+import type { Open } from './Terminal'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { AccountOverview, DailyBaseUsage, DailyPolicy, ExportInfo, MaterialReport, OverviewResponse, SixStar, SpecialKind, SpecialUsage, WorkshopPlan } from '../types'
 import { activityScope, activityShop, farmsCurrency, incomeScope, medicineScope, openingWindow, specialSources, workshopScope } from './growthPolicy'
@@ -218,7 +219,7 @@ function Review({ data, onReview }: { data: Briefing; onReview: () => void }) {
   return <>
     <h2>异常与授权核对</h2>
     {issues.length ? <ul className="text-warn">{issues.map((message, i) => <li key={i}>{message}</li>)}</ul>
-      : <p className="muted-small">当前记录中未发现需优先复核的异常。执行前需确认单轮或限时批次演练。</p>}
+      : <p className="muted-small">当前记录中未发现需优先复核的异常。可到「任务 → 演练与台账」查看本号计划。</p>}
     {access && <>
       <div className="chip-list">
         <span className="chip">{access.read_only ? '只读模式' : '只读已关闭'}</span>
@@ -347,7 +348,7 @@ function DailyUsage({ daily, bound }: { daily: NonNullable<Briefing['daily']>; b
       : ['今日 ' + u.combat.sanity_clear + ' / ' + p.sanity_runs + ' 场', (p.sanity_stage || '未选关') + ' · 保留 ' + p.sanity_reserve + ' 理智'],
   }
   return <>
-    <h2>日常托管 · {daily.day}</h2>
+    <h2>日常记录 · {daily.day}</h2>
     <p className="muted-small">按区服与 UID 汇总客户端已生效回执，待核实项单列。{u?.last_at && <>最近结案 {formatTime(u.last_at)} · 含人工确认 {u.manual} 笔</>}</p>
     {u && <p className="muted-small">收菜、换班统计本班（北京时间 {u.base.period} 起），剿灭按周统计，其余按游戏日统计。今日日常作战共消耗 {u.combat.spent} 理智。</p>}
     {daily.materials && <Suspense fallback={<p>正在读取材料缺口和开放日历…</p>}>
@@ -633,20 +634,19 @@ function Comparison({ data, overview }: { data: Briefing; overview: OverviewResp
   </>
 }
 
-const sections = ['日常与收益', '托管复核', '干员养成', '常规培养', '模组培养', '库存趋势', '账号对比', '游戏进度']
-export default function BriefingPanel({ account, overview, demo, onReview, initial = 0 }: {
+export default function BriefingPanel({ account, overview, demo, onReview, initial: tab = 0, moduleSearch, open, onModules }: {
   initial?: number
-  account: AccountOverview; overview: OverviewResponse; demo: boolean; onReview: () => void
+  account: AccountOverview
+  overview: OverviewResponse
+  demo: boolean
+  onReview: () => void
+  open: Open
+  onModules: (text: string) => void
+  moduleSearch: string
 }) {
-  const [tab, setTab] = useState(initial)
-  const [moduleSearch, setModuleSearch] = useState('')
   const { data, error } = useBriefing(account.id, overview)
   return <main className="stack desk">
-    <div className="plan-row">
-      <div className="toolbar">{sections.map((s, i) => <button key={s} className={'btn ' + (tab === i ? 'btn-primary' : '')}
-        aria-pressed={tab === i} onClick={() => { setModuleSearch(''); setTab(i) }}>{s}</button>)}</div>
-      <span className="muted-small">{data && (demo ? '演示样例' : '档案生成 ' + formatTime(data.generated_at))}</span>
-    </div>
+    <span className="muted-small">{data && (demo ? '演示样例' : '档案生成 ' + formatTime(data.generated_at))}</span>
     <section className="card">
       {tab === 3 ? <Suspense fallback={<p role="status">正在加载常规培养…</p>}>
             <TrainingPanel key={account.id} account={account} demo={demo} />
@@ -657,10 +657,10 @@ export default function BriefingPanel({ account, overview, demo, onReview, initi
         : error ? <p role="alert">未能读取当前账号档案，请刷新核对账号。</p> : !data ? '正在读取本地档案…'
         : tab === 0 ? <Daily data={data} onReview={onReview} /> : tab === 1 ? <Review data={data} onReview={onReview} />
         : tab === 2 ? <Roster data={data} account={account} demo={demo}
-            onModules={search => { setModuleSearch(search); setTab(4) }} />
+            onModules={onModules} />
         : tab === 5 ? <History data={data} demo={demo} /> : tab === 6 ? <Comparison data={data} overview={overview} />
         : <GameProgress key={data.account_id} id={data.account_id} event={data.event} rows={data.observations}
-            demo={demo} bound={data.bound} onReview={() => setTab(1)} />}
+            demo={demo} bound={data.bound} onReview={() => open('review')} />}
     </section>
   </main>
 }

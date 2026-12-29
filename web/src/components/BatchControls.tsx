@@ -74,7 +74,7 @@ export function BatchControls({ enabled, onToggle, value, change, disabled }: {
             onChange={e => change({ ...value, [key]: e.target.valueAsNumber })} />
         </label>)}
       </div>
-      {inspect ? <p className="muted-small">只进入已授权的活动和保全页面，每号各查看一次，读完即停。需要操作设备导航，不推图、不兑换、不委托。结果见「作战档案 → 游戏进度」。</p> : <>
+      {inspect ? <p className="muted-small">只进入已授权的活动和保全页面，每号各查看一次，读完即停。需要操作设备导航，不推图、不兑换、不委托。结果见「作战 → 主线进度」。</p> : <>
       <label className="check-row"><input type="checkbox" checked={value.scan_event} disabled={disabled}
         onChange={e => change({ ...value, scan_event: e.target.checked })} />首轮查看活动任务和蚀刻章，不领取奖励</label>
       <p className="muted-small">每轮每号最多执行一项，兑换清单只执行一次。保全每次需 2 张代理卡，补货填 0 即关闭。缺少排序依据时按原顺序推图。{value.strategy === 'progress' && '进度优先会跳过普通任务已完成或详情明确已通关的关卡。'}

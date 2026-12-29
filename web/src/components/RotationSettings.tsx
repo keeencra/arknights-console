@@ -107,7 +107,7 @@ export function RotationSchedule({ value: s, change }: {
       '依次等待 ' + Array.from({ length: s.retry_limit }, (_, i) => (i + 1) * s.retry_delay_seconds).join('、') + ' 秒。'}结果待核实的操作不会重放。</p>
     {(s.reconnect || s.restart_crashed) && s.retry_limit === 0 && <p className="text-warn">重试次数为 0，无法自动重连或重启。</p>}
     {s.resume_tasks && <p className="muted-small">只保留最近一次轮换的断点。任务中断后，在台账中重新演练并确认，沿用原批次剩余额度。</p>}
-    <p className="note-line">{__LOCAL_EDITION__ ? '本地版仅生成轮换演练。' : '保存后到「策略演练与台账」单独演练并确认。后台需保持运行，重启后须重新授权。'}</p>
+    <p className="note-line">{__LOCAL_EDITION__ ? '本地版仅生成轮换演练。' : '保存后到「任务 → 演练与台账」单独演练并确认。后台需保持运行，重启后须重新授权。'}</p>
     {rotationError(s) && <p className="text-warn">{rotationError(s)}</p>}
   </section>
 }

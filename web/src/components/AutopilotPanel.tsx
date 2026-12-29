@@ -74,6 +74,7 @@ export default function AutopilotPanel({
   const blocked = disabled ? '等待当前操作结束并核对状态。'
     : demo ? '样例模式不能实际执行。'
     : stopped ? '已急停，请先核实任务状态。'
+    : __LOCAL_EDITION__ ? '本地版只提供策略演练。'
     : readOnly ? '只读模式仅可演练。需要实机执行时，请在设置向导中关闭只读并重新演练。'
     : pending.length ? '请先核实上次执行结果。'
     : timer?.armed && (plan?.growth || plan?.rotation?.mode === 'timed') ? '已有定时轮换或跨天培养授权，取消后才能启用新计划。'
@@ -138,7 +139,7 @@ export default function AutopilotPanel({
   const previewAccount = (account: AccountConfigItem, scope: 'reward' | 'daily' | 'growth') => perform(async () => {
     const url = '/api/autopilot/dry-run?' + scope + '_account_id=' + encodeURIComponent(account.id)
     const data = await request(url)
-    if (scope === 'growth') return account.name + ' · 已生成跨天培养演练，尚未授权执行。'
+    if (scope === 'growth') return account.name + ' · 已生成跨天培养演练，未操作游戏。'
     return account.name + ' · 已单独演练 ' + data.plan.total_actions + (scope === 'daily' ? ' 项日常' : ' 项领奖') + '，未操作游戏。'
   })
 
@@ -156,7 +157,7 @@ export default function AutopilotPanel({
     if (health.demo_mode || health.forced_demo || disabled || !pending.some(record => record.id === id)) return
     void perform(async () => {
       await request('/api/autopilot/resolve', { id, applied, confirm: true })
-      return '已记录人工核对结果，未重新执行。下次执行前请重新演练。'
+      return '已记录人工核对结果。请重新演练以核实最新安排。'
     })
   }
 
@@ -216,7 +217,7 @@ export default function AutopilotPanel({
                     UID {acc.autopilot.expected_uid || '未绑定'} · 设备 {acc.emulator.adb_endpoint || '未绑定'}
                     {' · '}{config.safety.allow_spend_currency ? '允许按额度消费' : '禁止货币消费'}
                   </p>
-                  <p className="muted-small">日常托管 · {dailySteps.filter(r => acc.autopilot.daily[r.id])
+                  <p className="muted-small">日常安排 · {dailySteps.filter(r => acc.autopilot.daily[r.id])
                     .map(r => dailyStepName(r, acc.autopilot.daily)).join('、') || '未启用'}</p>
                   <p className="muted-small">日常领奖 · {rewards.filter(r => acc.autopilot.reward_claims.includes(r.id))
                     .map(r => r.name).join('、') || '未启用'}</p>
@@ -350,7 +351,7 @@ export default function AutopilotPanel({
       )}
 
       <section className="card">
-        <h2>托管日志</h2>
+        <h2>{__LOCAL_EDITION__ ? '演练日志' : '托管日志'}</h2>
         <div className="log-box" style={{ marginTop: 12 }}>
           {status?.logs.length ? status.logs.map((entry, idx) => (
             <div className={'log-line log-' + entry.level} key={idx}>

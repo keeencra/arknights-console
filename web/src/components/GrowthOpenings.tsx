@@ -131,6 +131,6 @@ export function OpeningReport({ rows, notice }: { rows: MaterialOpening[]; notic
         {waiting && <small>预计下次开放 {beijingMinute(row.next_at)}</small>}
       </div>
     })}</div>}
-    <p className="muted-small">{closed > 0 && '未开放的关卡会跳过，先补其他缺口。'}开放时间根据本号设置估算，执行前仍需核实游戏页面。</p>
+    <p className="muted-small">{closed > 0 && '未开放的关卡会跳过，先补其他缺口。'}开放时间根据本号设置估算，请以游戏页面为准。</p>
   </section>
 }

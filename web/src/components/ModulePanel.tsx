@@ -162,7 +162,7 @@ export default function ModulePanel({ account, demo, initialSearch }: {
     <div className="card-head">
       <div>
         <h2>模组培养 <span className="tag">{account.name}</span></h2>
-        <p className="muted-small">保存只更新本号计划。在设置向导的「模组养成」授权任务、解锁或升级，在「理智与作战」选择按模组目标刷取。</p>
+        <p className="muted-small">先核对解锁条件和材料。保存后到「干员 → 培养总预算」与常规培养一起试算，本号计划不会更改游戏进度。</p>
       </div>
       <div className="actions">
         <button className="btn" disabled={saving} onClick={reset}>重新读取</button>

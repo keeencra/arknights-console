@@ -46,7 +46,9 @@ def fixture(root: Path) -> Path:
         operators = [
             {"name": f"测试{name}{n}", "elite": 2, "level": 60, "rarity": 6} for n in range(i)
         ]
-        operators[0]["id"] = "char_248_mgllan"
+        if name == "alpha":
+            operators[0].update(id="char_248_mgllan", name="麦哲伦", potential=1,
+                                skill_level=7, skills=[0, 0, 0])
         depot = {"4003": 1200 * i, "7003": 1, "4005": i * 50, "4004": i * 10}
         for key, payload in (("Depot", {"data": depot}), ("OperBox", {"own_opers": operators})):
             (archive / f"latest_{key}Data.json").write_text(
@@ -270,6 +272,8 @@ def verify_release(api) -> None:
 
 def verify_files(api, data: Path) -> None:
     accounts = api("overview")["accounts"]
+    check(all(a["shift"]["status"] == "unbound" and not a["shift"]["stage"]
+              and not a["shift"]["ap"] for a in accounts), "未关联角色不沿用示例主线和理智")
     link = api("accounts/alpha/skland")
     check(not link["linked"] and not link["automatic"], "森空岛默认未关联且自动读取关闭")
     check(
@@ -286,8 +290,9 @@ def verify_files(api, data: Path) -> None:
         report = api(f"accounts/{name}/briefing")
         check(
             report["account_id"] == name
-            and all(name in row["name"] for row in report["operators"])
-            and len(report["operators"]) == (1 if name == "alpha" else 2),
+            and sorted(row["name"] for row in report["operators"]) == (
+                ["麦哲伦"] if name == "alpha" else ["测试beta0", "测试beta1"]
+            ),
             f"{name} 干员归属",
         )
     url = "accounts/alpha/modules"
@@ -388,7 +393,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--sha256", required=True, help="Expected hash of a trusted test build")
-    parser.add_argument("--prts", action="store_true", help="Query public PRTS for 1-7")
+    parser.add_argument("--prts", action="store_true", help="Query public PRTS for 2-1")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("需要 Windows 和本机中文 OCR")
@@ -405,6 +410,14 @@ def main() -> None:
         original = config.read_bytes()
         data = root / "isolated-data"
         with launch(root, config, demo=True) as api:
+            shift = api("overview")["accounts"][0]["shift"]
+            check(shift["phase"] == "pioneer" and shift["stage"]["code"] == "2-1",
+                  "首页展示演示账号当前班次与主线")
+            result = api("prts/recommend?stage=2-1&account_id=demo-doctor")
+            check(result["stage"]["code"] == "2-1" and result["feasible_count"], "离线作业匹配")
+            api("accounts/demo-doctor/prts/export", {
+                "stage": "2-1", "job_id": 456, "revision": "0" * 64,
+            }, expected=403)
             check(api("accounts/demo-doctor/skland")["demo"], "森空岛离线样例")
             exported = api("riic/demo-doctor/roster")["entries"]
             check(len(exported) > 50 and set(exported[0]) ==
@@ -442,9 +455,9 @@ def main() -> None:
             verify_ocr(api)
             verify_plans(api)
             if args.prts:
-                jobs = api("prts/recommend?stage=1-7&account_id=alpha")
+                jobs = api("prts/recommend?stage=2-1&account_id=alpha")
                 check(
-                    not jobs["error"] and jobs["stage"]["code"] == "1-7" and jobs["items"],
+                    not jobs["error"] and jobs["stage"]["code"] == "2-1" and jobs["items"],
                     "PRTS 公开关卡查询与本机匹配",
                 )
         with launch(root, config, demo=False) as api:

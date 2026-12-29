@@ -26,7 +26,7 @@ export function ModuleSettings({ id, p, disabled, change }: Props) {
   }, [id])
   if (report === undefined) return <p role="status">正在读取本号模组计划…</p>
   if (!report || report.account_id !== id || !report.saved_at || !report.plan.targets.length)
-    return <p className="text-warn">请先在「作战规划 → 模组培养」为本号保存目标，并核对当前等级。</p>
+    return <p className="text-warn">请先在「干员 → 模组培养」为本号保存目标，并核对当前等级。</p>
   const goals = report.plan.targets.filter(t => t.priority <= p.module_priority)
   const unique = [...new Set(goals.map(t => t.module))]
   const active = p.module_training && p.module_actions.includes('mission')

@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -246,16 +247,23 @@ def _summarize_counts(counts: dict[str, int | float]) -> dict[str, Any]:
     }
 
 
-def roster_from_export(own_opers: list) -> dict[str, dict[str, Any]]:
+def roster_from_export(own_opers: list, *, unique: bool = False) -> dict[str, dict[str, Any]]:
+    """Keep aliases for catalogue lookups, require unambiguous IDs for PRTS."""
     box_map = {}
-    for oper in own_opers:
-        if not isinstance(oper, dict):
-            continue
+    own = [o for o in own_opers if isinstance(o, dict) and o.get("own") is not False]
+    names = Counter(str(o.get("name")) for o in own) if unique else None
+    ids = Counter(str(o.get("id") or o.get("charId")) for o in own) if unique else None
+    for oper in own:
         name = oper.get("name")
-        if not isinstance(name, str) or not name or oper.get("own") is False:
+        if not isinstance(name, str) or not name:
+            continue
+        cid = oper.get("id") or oper.get("charId")
+        if unique and (names[name] != 1 or (cid and ids[str(cid)] != 1)):
+            continue
+        if any(isinstance(oper.get(key), (bool, float)) for key in ("elite", "level", "potential")):
             continue
         box_map[name] = {
-            "char_id": oper.get("id") or oper.get("charId"),
+            "char_id": cid,
             "elite": int(oper.get("elite") or 0),
             "level": int(oper.get("level") or 0),
             "potential": int(oper.get("potential") or 0),
@@ -271,6 +279,8 @@ def roster_from_export(own_opers: list) -> dict[str, dict[str, Any]]:
 def read_account_snapshot(
     account_id: str,
     account_dir: Path,
+    *,
+    unique: bool = False,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Read one account directory and return (account_view, matchable_box_map)."""
     errors: list[str] = []
@@ -331,7 +341,7 @@ def read_account_snapshot(
             ):
                 raise ValueError("没有可解析的干员记录")
             agg = summarize_box(own_opers)
-            box_map = roster_from_export(own_opers)
+            box_map = roster_from_export(own_opers, unique=unique)
             view["files"]["oper_box"] = True
             view["box"] = {
                 "present": True,

@@ -155,17 +155,17 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
   const saveAll = async () => {
     if (!current || !opsDraft) return
     if (demo || error) return
-    if (policyDraft && (!Number.isInteger(policyDraft.green_cert_count_limit) ||
+    if (area === 'modeDesk' && policyDraft && (!Number.isInteger(policyDraft.green_cert_count_limit) ||
         policyDraft.green_cert_count_limit < 0 || policyDraft.green_cert_count_limit > 100)) {
       setNotice('绿票商品种数请填 0 到 100 的整数。')
       return
     }
-    if (policyDraft?.allow_cert_redeem && policyDraft.green_cert_mode !== 'off' &&
+    if (area === 'modeDesk' && policyDraft?.allow_cert_redeem && policyDraft.green_cert_mode !== 'off' &&
         policyDraft.max_green_spend && !activeGreen(policyDraft).length) {
       setNotice('请在最高兑换层以内勾选绿票商品，或选择不自动买。')
       return
     }
-    if (policyDraft?.cert_rotation && policyDraft.allow_cert_redeem &&
+    if (area === 'modeDesk' && policyDraft?.cert_rotation && policyDraft.allow_cert_redeem &&
       policyDraft.yellow_cert_mode === 'off' && (policyDraft.green_cert_mode === 'off' ||
       !policyDraft.green_cert_items.length || !policyDraft.max_green_spend)) {
       setNotice('加入轮换前请勾选绿票商品并设置额度，或开启黄票整套兑换。')
@@ -174,12 +174,12 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
     setSaving(true)
     setNotice(null)
     try {
-      const failure = await saveOperations(current.account_id, opsDraft, policyDraft && { ...policyDraft, sss_map: policyDraft.sss_map.trim() })
+      const failure = await saveOperations(current.account_id, opsDraft, area === 'routine' && policyDraft ? { ...policyDraft, sss_map: policyDraft.sss_map.trim() } : policyDraft)
       if (failure) {
         setNotice(failure)
         return
       }
-      const monthly = policyDraft?.rotate && policyDraft.cert_rotation && policyDraft.allow_cert_redeem
+      const monthly = area === 'modeDesk' && policyDraft?.rotate && policyDraft.cert_rotation && policyDraft.allow_cert_redeem
       const preview = await fetch('/api/autopilot/dry-run' + (monthly ? '?rotation=now' : ''), { method: 'POST' })
       setNotice(preview.ok ? '已保存常驻配置并刷新演练计划，未操作游戏。' : '已保存常驻配置，演练计划刷新失败。')
       await reload()
@@ -332,7 +332,7 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
   if (!opsData || !current || !opsDraft) {
     return (
       <section className="card">
-        <p className="muted-small">正在加载常驻运营数据...</p>
+        <p className="muted-small">正在加载本号数据...</p>
       </section>
     )
   }
@@ -354,7 +354,7 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
       {area !== 'riicDesk' && <section className="card">
         <div className="card-head">
           <div>
-            <h2>常驻运营：日常 · 周常 · 剿灭 · 保全 · 凭证商店</h2>
+            <h2>{area === 'routine' ? '剿灭、保全与寻访计划' : '凭证与兑换计划'}</h2>
             <p className="muted-small">
               {demo ? '演示样例，可试填规划，不会保存。' : (
                 <>
@@ -368,7 +368,9 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
           </div>
           <div className="head-tags">
             <span className="tag">{current.account_name}</span>
-            <button className="btn" onClick={() => open('riicDesk')}>查看基建排班</button>
+            <button className="btn" onClick={() => open(area === 'routine' ? 'modeDesk' : 'routine')}>
+              {area === 'routine' ? '查看凭证商店' : '查看剿灭与保全'}
+            </button>
             <button
               className="btn"
               disabled={demo || health.emergency_stop || recognizing}
@@ -384,6 +386,7 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
 
         {notice && <p className="note-line">{notice}</p>}
 
+        {area === 'routine' && <>
         <div className="metrics" style={{ marginTop: 14 }}>
           <div className="metric-box">
             <span className="label">仓库可用抽数 · 不含源石与计划券</span>
@@ -418,9 +421,9 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
           </div>
         </div>
 
-        <div className="subgrid" style={{ marginTop: 14 }}>
+
           <div className="panel">
-            <h3>周常：剿灭 · 保全派驻 · 抽卡目标</h3>
+            <h3>周常进度与寻访目标</h3>
             <div className="form-grid">
               <label className="field">
                 <span className="label">剿灭手动备注 · 不覆盖实测</span>
@@ -522,7 +525,9 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
               </label>
             )}
           </div>
+        </>}
 
+        {area === 'modeDesk' && <>
           <div className="panel">
             <h3>凭证规划 · 可手动修改</h3>
             <p className="muted-small">仓库记录 · 绿票 {balances.green ?? '未知'} · 黄票 {balances.yellow ?? '未知'} · 红票 {balances.red ?? '未知'}</p>
@@ -621,7 +626,7 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
               </label>
             </div>
           </div>
-        </div>
+
 
         {policyDraft && (
           <div className="panel cert-shop" style={{ marginTop: 12 }}>
@@ -669,7 +674,7 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
               <p className="muted-small">数据来自本号客户端兑换回执，{!monthly ? '本月记录待核实' : monthly.last_receipt
                 ? '最近一笔 ' + formatTime(monthly.last_receipt) : '暂无本月已核实扣款'}。仓库和手填记录仅供规划，实际兑换前检查游戏余额。</p>
               {progress && 'issue' in progress && <p className="text-warn">{progress.issue}</p>}
-              {monthly?.pending && <p className="text-warn">有扣款待核实，已暂停提交。请先在策略演练与台账中核对。</p>}
+              {monthly?.pending && <p className="text-warn">有扣款待核实，已暂停提交。请先在「任务 → 演练与台账」中核对。</p>}
               {monthly?.yellow_manual && <p className="text-warn">黄票含人工确认的扣款，本月不再自动补档。</p>}
               {(!policyDraft.rotate || !policyDraft.enabled) && <p className="text-warn">请先在设置向导中将本号加入策略演练与日常轮换。</p>}
               {!policyDraft.allow_cert_redeem && <p className="text-warn">凭证兑换尚未开启，当前不会加入轮换。</p>}
@@ -741,35 +746,25 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
             <GreenControls p={policyDraft} change={setPolicyDraft} />
           </div>
         )}
+        </>}
       </section>}
-      {area !== 'modeDesk' && <>
-      {!demo && link?.linked && !link.demo && link.snapshot && <RiicDevice key={link.revision} link={link} refresh={refreshLink}/>}
-      <section className="card">
-        <div className="card-head"><h2>可露希尔 · 练度与方案</h2><div className="toolbar">
-          <button className="btn" onClick={()=>open('sklandDesk')}>森空岛实况</button>
-          <button className="btn" onClick={()=>open('closureGuide')}>文件交接教程　→</button></div></div>
-        <p className="muted-small">先下载练度，在外站自主导入求解。先生成本地基线，再导入外部 MAA 班表即可比较。练度文件包含个人游戏信息。</p>
-        <RosterFile id={accountId}/>
-        {knownLayout && <div className="toolbar">
-          <span className="muted-small">森空岛布局 {knownLayout} · {link?.snapshot?.field_at?'实机核对':'产线更新'} {new Date((link!.snapshot!.field_at??link!.snapshot!.riic_ts!)*1000).toLocaleString()}</span>
-          {knownLayout!==riicLayout && <button className="btn btn-sm" disabled={planning}
-            onClick={()=>{resetSchedule();setRiicLayout(knownLayout)}}>按森空岛布局试排</button>}
-          {knownLayout!==riicLayout && <span className="text-warn">当前选择 {riicLayout}，与实况不符</span>}
-        </div>}
-        <Mastery id={accountId} data={riicResult}/>
-      </section>
+      {area === 'riicDesk' && <>
       <section className="card" id="riic-plan" style={{ scrollMarginTop: 90 }}>
         <div className="card-head">
           <div>
-            <h2>基建排班与定时采集</h2>
-            <p className="muted-small">
-              按本号干员生成，或预览可露希尔、MAA 班表。只核对人员、产线和时间，不换班、不改定时任务。
-            </p>
+            <h2>本地排班</h2>
+            <p className="muted-small">选择布局和时间，用本号干员试排一天。预览不会改变游戏内的岗位。</p>
           </div>
+          <button className="btn" onClick={()=>open('sklandDesk')}>森空岛实况</button>
         </div>
-
-        <fieldset className="toolbar" disabled={planning} style={{ border: 0, padding: 0, margin: 0 }}>
-          <select className="input" value={riicLayout} onChange={(e) => {
+        {knownLayout && <div className="toolbar">
+          <span className="muted-small">森空岛布局 {knownLayout} · {link?.snapshot?.field_at?'实机核对':'产线更新'} {new Date((link!.snapshot!.field_at??link!.snapshot!.riic_ts!)*1000).toLocaleString()}</span>
+          {knownLayout!==riicLayout && <button className="btn btn-sm" disabled={planning}
+            onClick={()=>{resetSchedule();setRiicLayout(knownLayout)}}>填入森空岛布局</button>}
+          {knownLayout!==riicLayout && <span className="text-warn">当前选择 {riicLayout}，与实况不符</span>}
+        </div>}
+        <fieldset className="shift-inputs" aria-label="本地排班" disabled={planning}>
+          <label>基建布局<select className="input" value={riicLayout} onChange={(e) => {
             resetSchedule()
             setRiicLayout(e.target.value)
           }}>
@@ -777,19 +772,15 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
             <option value="252">252 布局（2贸 5制 2电）</option>
             <option value="153">153 布局（1贸 5制 3电）</option>
             <option value="132">132 发展中（1贸 3制 2电）</option>
-          </select>
-          <button className="btn" disabled={demo || health.emergency_stop} onClick={() => void autoDetectLayout()}>
-            {health.read_only_mode ? '读取 MAA 排班布局' : '自动识别布局'}
-          </button>
-          <select className="input" value={riicShift} onChange={(e) => {
+          </select></label>
+          <label>换班方式<select className="input" value={riicShift} onChange={(e) => {
             resetSchedule()
             setRiicShift(e.target.value)
           }}>
             <option value="2shift">两班倒（每 12 小时换班）</option>
             <option value="3shift">三班倒（每 8 小时换班）</option>
-          </select>
-          <label className="check-row" style={{ margin: 0 }}>
-            <span className="muted-small">首班时间</span>
+          </select></label>
+          <label>首班时间
             <input
               className="input"
               style={{ minWidth: 110 }}
@@ -802,35 +793,61 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
             />
           </label>
           <button className="btn btn-primary" onClick={() => void generateRiic()}>
-            按 Box 自动生成排班
+            {planning ? '正在核对…' : '生成本地班表'}
           </button>
-          <label className="btn" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            导入可露希尔 JSON
-            <input
-              type="file"
-              accept=".json"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                void importRiicFile(e.target.files?.[0] ?? null)
-                e.target.value = ''
-              }}
-            />
-          </label>
-          <a
-            className="btn"
-            href="https://riic.autos"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ textDecoration: 'none' }}
-          >
-            打开可露希尔终端 (riic.autos) ↗
-          </a>
         </fieldset>
+        <div className="shift-aids">
+          <button className="btn" disabled={planning || demo || health.emergency_stop} onClick={() => void autoDetectLayout()}>
+            {health.read_only_mode ? '读取 MAA 排班布局' : '自动识别布局'}
+          </button>
+          <span className="muted-small">布局数字依次是贸易站、制造站、发电站的数量。</span>
+        </div>
+        <details className="setup-fold shift-exchange">
+          <summary>可露希尔与 MAA<small>导出练度 · 导入班表</small></summary>
+          <p className="muted-small">先生成本地班表，再导入外部班表，就能逐房比较。练度文件包含个人游戏信息，请自行选择是否在外站导入。</p>
+          <RosterFile id={accountId}/>
+          <fieldset className="toolbar" aria-label="外部班表" disabled={planning} style={{ border: 0, padding: 0, margin: 0 }}>
+            <label className="btn shift-import">
+              导入班表 JSON
+              <input
+                type="file"
+                accept=".json"
+                aria-label="导入班表 JSON"
+                onChange={(e) => {
+                  void importRiicFile(e.target.files?.[0] ?? null)
+                  e.target.value = ''
+                }}
+              />
+            </label>
+            <a
+              className="btn"
+              href="https://riic.autos"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ textDecoration: 'none' }}
+            >
+              打开可露希尔 ↗
+            </a>
+            <button className="btn" onClick={()=>open('closureGuide')}>文件交接教程 →</button>
+          </fieldset>
+        </details>
+        <details className="setup-fold">
+          <summary>定时采集<small>{tasks?.sandbox ? '本地沙盒' : '更新档案'}</small></summary>
+          {health && tasks ? (
+            <SchedulerPanel
+              key={JSON.stringify([tasks.sandbox, tasks.prefix, tasks.enabled, health.emergency_stop, health.read_only_mode])}
+              tasks={tasks}
+              health={health}
+              times={schedTimes}
+              onChanged={onTasksChanged}
+            />
+          ) : <p className="note-line">尚未获取任务目标，请刷新数据。</p>}
+        </details>
 
         {riicLayout === '132' && !riicResult?.title && <p className="note-line">
           132 模板按中枢 3 人、贸易站 1 人、制造站 2 / 1 / 1 人预览，默认两站赤金、一站作战记录。请核对实际站级和产物。
         </p>}
-        {schedMsg && <p className="note-line">{schedMsg}</p>}
+        {schedMsg && <p className="note-line" role="status">{schedMsg}</p>}
         {riicResult && knownLayout && riicResult.review.shifts.some(s =>
           ['trading','manufacture','power'].map(k=>s.rooms.filter(r=>r.kind===k).length).join('')!==knownLayout) &&
           <p role="alert" className="text-warn">班表房间数与本号森空岛布局不一致，请先核对。</p>}
@@ -851,16 +868,9 @@ export default function RoutinePanel({ health, accountId, tasks, onTasksChanged,
         {baseline && riicResult && riicResult !== baseline && <Changes baseline={baseline} data={riicResult}/>}
         {riicResult?.account_id === current.account_id && <RiicReview key={riicResult.adjustment ?
           'adjusted'+riicResult.adjustment.at+riicResult.title : riicResult===baseline?'local':'external'} data={riicResult} />}
-        {health && tasks ? (
-          <SchedulerPanel
-            key={JSON.stringify([tasks.sandbox, tasks.prefix, tasks.enabled, health.emergency_stop, health.read_only_mode])}
-            tasks={tasks}
-            health={health}
-            times={schedTimes}
-            onChanged={onTasksChanged}
-          />
-        ) : <p className="note-line">尚未获取任务目标，请刷新数据。</p>}
+        <Mastery id={accountId} data={riicResult}/>
       </section>
+      {!demo && link?.linked && !link.demo && link.snapshot && <RiicDevice key={link.revision} link={link} refresh={refreshLink}/>}
       </>}
     </div>
   )

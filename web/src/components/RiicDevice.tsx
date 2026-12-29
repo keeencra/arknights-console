@@ -100,7 +100,7 @@ export function RiicDevice({link,refresh}:{link:LinkStatus;refresh:()=>void}) {
   }
   return <section className="card">
     <div className="card-head"><h2>{__LOCAL_EDITION__?'实机核对':'实机核对与执行'}</h2><span className="tag">本页操作不使用无人机</span></div>
-    <p className="muted-small">日常收菜、换班、无人机和线索交流在「设置向导 → 基建日常」按账号勾选，可在「策略演练与台账」预览。</p>
+    <p className="muted-small">日常收菜、换班、无人机和线索交流在「设置向导 → 日常策略与演练 → 基建日常」按账号勾选，可在「任务 → 演练与台账」预览。</p>
     <p className={link.riic_fresh?'muted-small':'text-warn'}>UID 尾号 {link.uid_suffix} · {link.snapshot?.field_at?
       '实机扫描于 '+new Date(link.snapshot.field_at*1000).toLocaleString():
       link.riic_fresh?'森空岛仍可能滞后，可核对在岗与心情。':'基建数据待核实，请先进行实机识别。'}</p>

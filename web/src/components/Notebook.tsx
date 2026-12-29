@@ -112,11 +112,8 @@ export default function Notebook({ account, demo, initial: initialSection }: { a
     } catch { setNotice('导入失败，请使用本号导出的手记文件。原有记录已保留。') }
   }
 
-  const [section, setSection] = useState(() => initialSection ?? (dueGoals(account, demo) ? 1 : 0))
+  const section = initialSection ?? (dueGoals(account, demo) ? 1 : 0)
   return <main className="stack desk">
-    <div className="toolbar">{['首通与收藏', '目标手记', '本地快照'].map((title, i) =>
-      <button key={i} className={'btn ' + (i === section ? 'btn-primary' : '')} aria-pressed={section === i}
-        onClick={() => setSection(i)}>{title}{i === 1 && dirty ? ' · 未保存' : ''}</button>)}</div>
     {section === 0 && <CollectionPanel accountId={account.id} demo={demo} />}
     {section === 2 && <Snapshots demo={demo} />}
     <section className="card" hidden={section !== 1}>

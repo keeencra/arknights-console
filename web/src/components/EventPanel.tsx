@@ -359,7 +359,7 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
           <>
             <div className="panel" style={{ marginTop: 12 }}>
               <div className="card-head" style={{ marginBottom: 8 }}>
-                <h3>2. 活动绑定与自动推图</h3>
+                <h3>2. 活动绑定与{__LOCAL_EDITION__ ? '推图演练' : '自动推图'}</h3>
                 <label className="check-row" style={{ margin: 0 }}>
                   <input
                     type="checkbox"
@@ -410,7 +410,7 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
                   >
                     <option value="rush_all">尽快全部打完</option>
                     <option value="daily_cap">每天打固定关数</option>
-                    <option value="off">仅手动（不自动推图）</option>
+                    <option value="off">仅手动（不排入计划）</option>
                   </select>
                 </label>
                 {policyDraft.event_clear_mode === 'daily_cap' && (
@@ -493,11 +493,11 @@ export default function EventPanel({ health, accountId }: { health: HealthRespon
 
               {activityShop(policyDraft.daily) && <p className={independentShop(policyDraft) ? 'text-warn' : 'note-line'}>
                 {independentShop(policyDraft) && shopConflict}
-                本号已授权按培养缺口自动兑换活动商品。要启用独立兑换，请先在设置向导中清空自动兑换和补币额度并保存。
+                本号已设置按培养缺口兑换活动商品。要启用独立兑换，请先在设置向导中清空自动兑换和补币额度并保存。
               </p>}
               {!!policyDraft.daily.growth_event_items?.length && <p className={independentShop(policyDraft) ? 'text-warn' : 'note-line'}>
                 {independentShop(policyDraft) && shopConflict}
-                本号已在培养总预算中授权「{policyDraft.daily.growth_event_name} · {policyDraft.daily.growth_shop_name}」按缺口兑换
+                本号已在培养总预算中选择「{policyDraft.daily.growth_event_name} · {policyDraft.daily.growth_shop_name}」按缺口兑换
                 {policyDraft.daily.growth_event_items.join('、')}。如需开启此处独立兑换，请先在设置向导中取消专项活动商品并保存。
               </p>}
               {shop}
