@@ -4,13 +4,13 @@
 
 **[v0.1.4 更新亮点](CHANGELOG.md)**　在「作战规划 → 培养总预算」合并两份计划，按截止时间查看每日备料安排，比较刷取、合成和兑换方案。Windows 本地版支持试算、导出和托管演练，主动执行仅限开发版。
 
-## v0.1.4 · Windows 10 / 11 x64
+## [v0.1.4 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.4) · Windows 10 / 11 x64
 
-**[夸克网盘下载 Windows x64 版](https://pan.quark.cn/s/1f0e9f9296dd)**　同一目录含 ZIP、SHA-256 校验文件和 Ed25519 发行签名。
+**[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/1f0e9f9296dd)**
 
 [完整使用教程](docs/USER_GUIDE.md) · [安装与校验](docs/USER_GUIDE.md#安装与校验) · [更新说明](CHANGELOG.md) · [爱发电更新合集](https://afdian.com/album/6c43f84400d811f2ad97525400c8052f)
 
-> **正在用 v0.1.2 或 v0.1.3？** 可在顶部「版本更新」查看 GitHub 已发布的正式版。内置更新以 GitHub 发布进度为准。
+> **正在用 v0.1.2 或 v0.1.3？** 打开顶部「版本更新」检查新版，客户端会核对 ZIP 摘要和发行签名。
 >
 > **正在用 v0.1.1？请先[手动升级一次](docs/USER_GUIDE.md#从旧版首次升级)。** 旧版只能提示更新。先导出手记、退出后台，备份 `config.json` 和完整数据目录。将新版解压到新目录，迁移档案后再运行 `start.bat`。以后仍用这个入口启动。
 >
@@ -39,7 +39,7 @@
 3. 在「常规培养」添加一名已有干员，填写目标，查看材料缺口并保存。切换到「模组培养」可以单独规划模组阶段。
 4. 打开「作战规划 → [培养总预算](docs/USER_GUIDE.md#培养总预算)」，先选 P1，再逐档加入其他目标。展开缺口可核对哪些目标共用一份材料，确认后导出备料清单。
 
-安装和升级前请阅读[版本说明](CHANGELOG.md)。下载区域中的 **Source code** 是源码归档，玩家请选择文件名含 `windows-x64` 的 ZIP。
+安装和升级前请阅读[版本说明](https://github.com/keeencra/arknights-console/releases/tag/v0.1.4)。下载区域中的 **Source code** 是源码归档，玩家请选择文件名含 `windows-x64` 的 ZIP。
 
 ## 你可以做什么
 

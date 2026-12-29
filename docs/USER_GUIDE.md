@@ -2,15 +2,15 @@
 
 [返回首页](../README.md) · [从旧版首次升级](#从旧版首次升级) · [三种更新模式](#检查更新) · [版本变化](../CHANGELOG.md)
 
-**版本范围**　v0.1.2 和 v0.1.3 用户可在「版本更新」查看 GitHub 已发布的正式版。v0.1.4 新增[培养总预算](#培养总预算)和每日备料计划。Windows 本地版支持试算、导出和托管演练，主动执行仅限开发版。
+**版本范围**　v0.1.2 和 v0.1.3 用户可从顶部「版本更新」检查并升级。v0.1.4 新增[培养总预算](#培养总预算)和每日备料计划。Windows 本地版支持试算、导出和托管演练，主动执行仅限开发版。
 
 **v0.1.1 只能检测和提示更新。** 已有档案的用户请先阅读下方迁移步骤。新用户完成校验后可直接[安装并启动](#首次安装)。
 
 ## 安装与校验
 
-适用于 Windows 10 / 11 x64。从 [夸克网盘](https://pan.quark.cn/s/1f0e9f9296dd) 下载以下三个同名文件，放在同一目录。GitHub 的 `Source code` 是开发用源码，玩家请选择文件名含 `windows-x64` 的 ZIP。
+适用于 Windows 10 / 11 x64。从 [GitHub 正式版](https://github.com/keeencra/arknights-console/releases/tag/v0.1.4) 或 [夸克网盘](https://pan.quark.cn/s/1f0e9f9296dd) 下载下列三个文件，放在同一目录。夸克分享免提取码，展开目录时可能需要登录。GitHub 的 `Source code` 是开发用源码，玩家请选择文件名含 `windows-x64` 的 ZIP。
 
-**[夸克网盘下载 Windows x64 版](https://pan.quark.cn/s/1f0e9f9296dd)**　同一目录含 ZIP、SHA-256 校验文件和 Ed25519 发行签名。
+**[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/1f0e9f9296dd)**
 
 - `.zip` 是完整便携客户端。**不含 MAA、模拟器或游戏。** 体验示例和导入已有档案可直接使用，采集游戏数据请另看[实机准备](#可选实机识别)。
 - `.zip.sha256` 记录 ZIP 摘要。请核对本页公布的值，尤其是从网盘下载时。

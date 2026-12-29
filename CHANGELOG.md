@@ -1,6 +1,6 @@
 # 更新记录
 
-## v0.1.4 · 2026-12-29
+## [v0.1.4](https://github.com/keeencra/arknights-console/releases/tag/v0.1.4) · 2026-12-29
 
 **培养总预算与每日备料演练**　先保存常规培养和模组计划，再到「作战规划 → [培养总预算](docs/USER_GUIDE.md#培养总预算)」核对共同缺口。两份计划共用一份库存，按优先级和截止时间分配材料，避免重复扣减。
 
@@ -8,7 +8,7 @@
 - 把专精训练、双芯片制造、贸易订单和基建换班计入时间安排。可以预演九色鹿双保底、跨班垫刀与多宿舍恢复。
 - 修复同一恢复干员重复排班的问题。不同账号的档案目录冲突时保留原计划并提示分开目录。
 
-[夸克网盘下载 Windows x64 版](https://pan.quark.cn/s/1f0e9f9296dd) · [安装与校验](docs/USER_GUIDE.md#安装与校验) · [旧版迁移](docs/USER_GUIDE.md#从旧版首次升级)
+[Windows x64 客户端 ZIP](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip) · [SHA-256 校验文件](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip.sha256) · [Ed25519 发行签名](https://github.com/keeencra/arknights-console/releases/download/v0.1.4/arknights-console-v0.1.4-local-windows-x64.zip.sig) · [夸克网盘](https://pan.quark.cn/s/1f0e9f9296dd) · [安装与校验](docs/USER_GUIDE.md#安装与校验) · [旧版迁移](docs/USER_GUIDE.md#从旧版首次升级)
 
 ### 正式版与开发版的范围
 
